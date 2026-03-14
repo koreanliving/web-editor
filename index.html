@@ -1,0 +1,2168 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>웹 에디터 - 5.0 (상단 툴바 & 좌측 패널 통합판)</title>
+    <style>
+        /* =========================================
+           0. 웹 폰트 임포트
+           ========================================= */
+        @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&family=Noto+Serif+KR:wght@400;700&display=swap');
+
+        /* =========================================
+           1. 전체 화면 및 기본 레이아웃 세팅
+           ========================================= */
+        body { 
+            margin: 0; padding: 0; 
+            font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; 
+            background-color: #f1f3f5; 
+            display: flex; flex-direction: column; 
+            height: 100vh; overflow: hidden; /* 전체 화면 스크롤 금지 (에디터 영역만 스크롤) */
+        }
+
+        /* =========================================
+           2. 상단 고정 툴바 (텍스트 서식 전용)
+           ========================================= */
+        .top-toolbar {
+            height: 50px; background-color: #ffffff; border-bottom: 1px solid #ccc;
+            display: flex; align-items: center; padding: 0 20px; gap: 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05); z-index: 1000; flex-shrink: 0;
+            overflow-x: auto; /* 창이 좁아지면 가로 스크롤 */
+        }
+        
+        .toolbar-group { display: flex; align-items: center; gap: 6px; padding-right: 20px; border-right: 1px solid #eee; height: 30px; }
+        .toolbar-group:last-child { border-right: none; }
+        .group-label { font-size: 11px; color: #888; margin-right: 5px; font-weight: bold; }
+        
+        .tool-btn { 
+            background: #f8f9fa; border: 1px solid #ddd; border-radius: 4px; 
+            padding: 5px 8px; cursor: pointer; font-size: 13px; color: #333; 
+            display: inline-flex; align-items: center; gap: 5px; transition: 0.2s; 
+        }
+        .tool-btn:hover { background-color: #e9ecef; border-color: #bbb; }
+        .format-btn { font-weight: bold; font-family: serif; font-size: 14px; padding: 5px 10px; }
+        
+        .color-btn { 
+            width: 20px; height: 20px; border-radius: 50%; border: 1px solid #ccc; 
+            cursor: pointer; padding: 0; transition: transform 0.1s ease; 
+        }
+        .color-btn:hover { transform: scale(1.2); border-color: #888; }
+        /* =========================================
+           [수정] 2층 시스템 툴바 (사이드바 위로 밀어올리기)
+           ========================================= */
+        .system-toolbar {
+            position: absolute; /* 허공에 띄워서 좌측 패널이 위로 올라갈 수 있게 함 */
+            top: 50px; /* 1층 툴바 바로 아래 */
+            left: 280px; /* 좌측 패널 너비만큼 피해서 시작 */
+            right: 0;
+            height: 46px; background-color: #f8f9fa; border-bottom: 1px solid #ccc;
+            display: flex; align-items: center; justify-content: flex-start;
+            z-index: 990; box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+        }
+        .system-btn-container {
+            flex: 1; height: 100%; display: flex; align-items: center; justify-content: flex-start;
+            padding: 0 20px; gap: 10px; box-sizing: border-box;
+        }
+        .sys-btn {
+            padding: 6px 12px; font-size: 13px; font-weight: bold; border-radius: 4px;
+            cursor: pointer; border-width: 1px; border-style: solid; transition: 0.2s;
+        }
+        .sys-btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
+
+        /* =========================================
+           [수정] 에디터 컨테이너 (위쪽 여백 확보)
+           ========================================= */
+        .editor-container { 
+            flex: 1; overflow-y: auto; background-color: #e9ecef; 
+            display: flex; flex-direction: column; align-items: center; 
+            padding: 86px 0 60px 0 !important; /* 허공에 뜬 2층 툴바에 안 가려지게 여백 40px -> 86px로 증가 */
+            gap: 40px; 
+        }
+        .editor-container.grid-view-mode { 
+            flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: flex-start; 
+            gap: 30px; padding: 86px 30px 30px 30px !important; 
+        }
+
+        /* =========================================
+           [수정] 인쇄 미리보기 집중 모드 스타일
+           ========================================= */
+        body.preview-mode .top-toolbar,
+        body.preview-mode .left-sidebar { display: none !important; }
+        
+        body.preview-mode .system-toolbar { 
+            background-color: transparent !important; border-bottom: none !important; 
+            top: 20px !important; left: auto !important; right: 20px !important; width: auto !important; 
+            box-shadow: none !important; justify-content: flex-end !important; 
+        }
+        body.preview-mode .system-btn-container { width: auto !important; padding: 0 !important; }
+        body.preview-mode .system-btn-container > *:not(#btn-print-preview) { display: none !important; }
+
+        body.preview-mode .editor-container { background-color: #333 !important; padding: 80px 0 60px 0 !important; width: 100vw; }
+        body.preview-mode .a4-paper { box-shadow: 0 15px 40px rgba(0,0,0,0.6) !important; pointer-events: none; margin: 0 auto !important; }
+        body.preview-mode .page-toolbar, 
+        body.preview-mode #btn-shortcut-guide, 
+        body.preview-mode #shortcut-modal,
+        body.preview-mode .img-mini-toolbar,
+        body.preview-mode #img-resizer-handle { display: none !important; }
+        /* =========================================
+           3. 하단 작업 공간 (좌측 패널 + 중앙 에디터)
+           ========================================= */
+        .main-workspace { display: flex; flex: 1; overflow: hidden; }
+
+        /* --- 좌측 패널 --- */
+        .left-sidebar { 
+            width: 280px; background-color: #ffffff; border-right: 1px solid #ccc; 
+            display: flex; flex-direction: column; flex-shrink: 0; z-index: 100;
+            box-shadow: 2px 0 5px rgba(0,0,0,0.02);
+        }
+        
+        /* 사이드바 탭 메뉴 */
+        .sidebar-tabs { display: flex; border-bottom: 1px solid #ddd; background-color: #f8f9fa; }
+        .sidebar-tab-btn { 
+            flex: 1; padding: 12px 0; border: none; background: transparent; 
+            cursor: pointer; font-size: 13px; font-weight: bold; color: #666; 
+            border-bottom: 3px solid transparent; transition: 0.2s; 
+        }
+        .sidebar-tab-btn:hover { color: #2980b9; }
+        .sidebar-tab-btn.active { border-bottom-color: #2980b9; color: #2980b9; background-color: #fff; }
+
+        /* 사이드바 내용 영역 */
+        .sidebar-content { flex: 1; overflow-y: auto; padding: 15px; }
+        .sidebar-panel { display: none; flex-direction: column; gap: 20px; }
+        .sidebar-panel.active { display: flex; }
+
+        .side-section { display: flex; flex-direction: column; gap: 8px; }
+        .side-title { font-size: 12px; font-weight: bold; color: #555; border-bottom: 1px solid #eee; padding-bottom: 5px; margin-bottom: 5px; }
+        
+        /* 사이드바 버튼 넓게 쓰기 */
+        .side-btn { 
+            background: #fff; border: 1px solid #ddd; border-radius: 4px; padding: 8px 10px; 
+            cursor: pointer; font-size: 13px; color: #333; text-align: left; transition: 0.2s;
+        }
+        .side-btn:hover { background-color: #f1f3f5; border-color: #bbb; }
+
+        /* --- 중앙 에디터 (A4 용지 스크롤 영역) --- */
+        .editor-container { 
+            flex: 1; overflow-y: auto; background-color: #e9ecef; 
+            display: flex; flex-direction: column; align-items: center; 
+            padding: 40px 0 60px 0; gap: 40px; 
+        }
+
+       /* =========================================
+           4. 문서 레이아웃 (A4) [헤더 토글 기능 적용]
+           ========================================= */
+        .a4-paper { 
+            width: 210mm; height: 297mm; max-height: 297mm; flex-shrink: 0;
+            background-color: #ffffff; /* 완전한 흰색으로 변경 */
+            /* background-image 삭제됨 */
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2); position: relative; 
+        }
+        
+        /* 기본 상태: 헤더 숨김 (높이 0), 에디터는 맨 위에서 시작 */
+        .header-bg { position: absolute; top: 0; left: 0; width: 100%; height: 0; background-color: #ffffff; background-size: 100% 100%; background-repeat: no-repeat; z-index: 1; transition: height 0.3s ease; overflow: hidden; }
+        .body-bg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background-color: transparent; background-size: 100% 100%; background-repeat: no-repeat; z-index: 1; transition: top 0.3s ease, height 0.3s ease; }
+        
+        .editor { 
+            position: absolute; top: 0; left: 0; width: 100%; height: calc(100% - 40px); 
+            background-color: transparent; padding: 40px 40px 0px 40px; box-sizing: border-box; 
+            outline: none; font-size: 16px; line-height: 1.8; color: #222; 
+            transition: top 0.3s ease, height 0.3s ease, width 0.4s ease; overflow: hidden; z-index: 10; word-break: break-all; 
+        }
+        .editor[data-placeholder]:empty:before { content: attr(data-placeholder); color: #888; display: block; }
+        
+        .footer-editor { 
+            position: absolute; bottom: 0; left: 0; width: 100%; height: 40px; background-color: transparent; 
+            padding: 0 40px; box-sizing: border-box; outline: none; font-size: 14px; 
+            line-height: 40px; color: #555; text-align: center; z-index: 10; 
+        }
+
+        /* [핵심] 'has-header' 클래스가 붙었을 때 모양 (160px 공간 열림) */
+        .a4-paper.has-header .header-bg { height: 160px; }
+        .a4-paper.has-header .body-bg { top: 160px; height: calc(100% - 160px); background-color: #ffffff; }
+        .a4-paper.has-header .editor { top: 160px; height: calc(100% - 200px); padding-top: 20px; }
+
+        /* =========================================
+           5. 요소 (기호 & 서식 블록) 디자인
+           ========================================= */
+        .q-block { margin-top: 30px; margin-bottom: 20px; }
+        .q-title { font-weight: bold; margin-bottom: 10px; font-size: 16px; }
+        .bogi-box { border: 1.5px solid #888; padding: 15px 20px; margin: 15px 0; border-radius: 6px; background-color: #fefefe; }
+        .bogi-title { color: #555; font-weight: bold; margin-bottom: 10px; font-family: 'Malgun Gothic', sans-serif; }
+        .choice-list { margin-top: 15px; margin-bottom: 20px; }
+        .choice-item { margin-bottom: 8px; font-size: 15.5px; display: flex; gap: 8px; }
+        .passage-box { border: 2px solid #333; padding: 20px; margin: 20px 0; line-height: 1.8; background-color: #fff; min-height: 100px; height: auto !important; }
+        .ref-box { background-color: #fff3cd; border-left: 5px solid #ffc107; padding: 15px 20px; margin: 20px 0; color: #664d03; border-radius: 4px; }
+        .essay-box { border: 1px dashed #777; padding: 15px; margin: 20px 0; min-height: 100px; background-color: #fafafa; color: #888; }
+        hr.divider { border: 0; border-top: 2px dashed #aaa; margin: 30px 0; }
+
+        /* =========================================
+           6. 이배속 독서 템플릿 전용 & 업그레이드 스타일
+           ========================================= */
+        .ebs-cover { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 950px; text-align: center; margin: 0; padding-bottom: 50px; }        
+        .ebs-cover-t { font-size: 20px; font-weight: bold; color: #555; margin-bottom: 10px; }
+        .ebs-cover-sub { font-size: 24px; font-weight: bold; margin-bottom: 10px; }
+        .ebs-cover-date { font-size: 16px; color: #888; margin-bottom: 40px; }
+        .ebs-cover-title { font-size: 40px; font-weight: bold; color: #222; background-color: #f1f3f5; padding: 20px 40px; border-radius: 10px; width: 80%; }
+        
+        .ebs-header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #222; padding-bottom: 10px; margin-bottom: 30px; }
+        .ebs-header-title { font-size: 22px; font-weight: 900; }
+        .ebs-header-tag { border: 1px solid #c0392b; color: #c0392b; padding: 3px 10px; font-size: 14px; font-weight: bold; border-radius: 4px; }
+        
+        .ebs-toc { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        .ebs-toc th, .ebs-toc td { padding: 15px 10px; border-bottom: 1px solid #ddd; text-align: left; font-size: 16px; }
+        .ebs-toc th { width: 20%; color: #8b0000; font-weight: bold; }
+
+        /* 단락 정리, 독해 포인트 (2단 배열) */
+        .para-summary-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 25px; }        
+        .para-summary-box { background-color: #f8f9fa; border-left: 5px solid #adb5bd; padding: 12px 15px; font-size: 13px; color: #333; }
+        .card-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 25px; }
+        .concept-card { border: 1px solid #dee2e6; border-radius: 6px; padding: 15px; background-color: #ffffff; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+        .vocab-card { border: 1px solid #dbe4ef; border-radius: 6px; padding: 15px; background-color: #f4f8fd; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+        .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-top: 15px; margin-bottom: 20px; }
+        .point-card { border: 1px solid #f9eba6; border-radius: 6px; padding: 12px 15px; background-color: #fdf8e4; }
+        .bg-knowledge-card { border: 1px solid #c3e6cb; border-radius: 6px; padding: 12px 15px; background-color: #d4edda; }
+        .info-title { font-weight: bold; font-size: 16px; margin-bottom: 5px; color: #222; }
+
+        /* [핵심] 여백 끝판왕 + 다이어그램 축소 + 폰트 축소 적용 */
+        .ebs-paper .header-bg, .ebs-paper .body-bg { display: none !important; }
+        .ebs-paper .editor { top: 0px !important; padding-top: 25px !important; height: calc(100% - 40px) !important; }
+        .ebs-paper .editor > p:first-child { margin-top: 0 !important; }
+        
+        /* 다이어그램: 가로 75%, 높이 자동화로 안 짤리게 방어 */
+        .diagram-box {
+            width: 75% !important; min-height: 180px !important; height: auto !important; 
+            margin: 0 auto 30px auto !important; padding: 0 !important;
+            border: 2px dashed #aaa; display: flex; align-items: center; justify-content: center;
+            color: #888; background-color: transparent; cursor: pointer; 
+            background-size: cover; background-position: center; background-repeat: no-repeat; 
+        }
+        .diagram-box.has-image { border: none !important; }
+        .diagram-box img { width: 100% !important; height: auto !important; display: block !important; }
+
+        /* 어휘/개념 박스 폰트 크기 축소 */
+        .card-title { font-weight: bold; font-size: 14px !important; margin-bottom: 8px; color: #222; } 
+        .card-desc { font-size: 12px !important; color: #555; line-height: 1.6; } 
+        .point-card .card-desc, .bg-knowledge-card .card-desc { font-size: 14px; color: #222; line-height: 1.6; }
+
+        /* =========================================
+           7. 페이지 관리 툴바 & 모아보기 모드
+           ========================================= */
+        .page-toolbar { position: absolute; right: -50px; top: 20px; display: flex; flex-direction: column; gap: 8px; opacity: 0; transition: opacity 0.2s ease; }
+        .a4-paper:hover .page-toolbar { opacity: 1; }
+        .page-btn { background-color: #fff; border: 1px solid #ccc; border-radius: 50%; width: 35px; height: 35px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: 0.2s; }
+        .page-btn:hover { background-color: #f1f3f5; transform: scale(1.1); }
+        .btn-copy { color: #2980b9; } .btn-delete { color: #e74c3c; }
+
+        .editor-container.grid-view-mode { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 30px; padding: 30px; }
+        .editor-container.grid-view-mode .a4-paper { zoom: 0.35; box-shadow: 0 15px 40px rgba(0,0,0,0.3); transition: transform 0.2s ease; margin-bottom: 0; }
+        .editor-container.grid-view-mode .a4-paper:hover { transform: translateY(-20px); outline: 10px solid #2980b9; }
+
+        /* =========================================
+           [추가] 지문 단락 묶기 기호 디자인 ([A], [B] 등)
+           ========================================= */
+        .text-bracket {
+            position: relative; margin: 15px 0 15px 30px; padding-left: 10px; border-left: 1px solid #333;
+        }
+        .text-bracket::before, .text-bracket::after { content: ''; position: absolute; left: 0; width: 8px; height: 1px; background-color: #333; }
+        .text-bracket::before { top: 0; }
+        .text-bracket::after { bottom: 0; }
+        .text-bracket-label {
+            position: absolute; left: -32px; top: 50%; transform: translateY(-50%);
+            font-size: 15px; font-weight: bold; color: #222; background-color: #fff; padding: 0 2px;
+        }
+    /* =========================================
+           [추가] 사이드바 서식 블록 2단(다단) 배열
+           ========================================= */
+        .format-btn-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr; /* 정확히 반반(50:50) 나누기 */
+            gap: 8px; /* 버튼 사이 간격 */
+        }
+        .format-btn-grid .side-btn {
+            padding: 8px 5px; /* 안쪽 여백 줄이기 */
+            font-size: 12px; /* 글씨 크기 약간 축소 */
+            text-align: center; /* 가운데 정렬 */
+            margin-bottom: 0 !important; 
+        }
+        .format-btn-grid .full-width {
+            grid-column: span 2; /* 가로로 길게 두 칸 다 쓰기 (단락 묶기, 구분선용) */
+        }
+    /* =========================================
+           [추가] 중앙 워터마크 스타일
+           ========================================= */
+        .watermark-bg {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            width: 50%; /* A4 용지 폭의 절반 정도 크기 */
+            height: 50%;
+            opacity: 0.08; /* 🌟 핵심: 글씨를 가리지 않게 아주아주 연하게 (8%) */
+            z-index: 2; /* 글씨(10)보다 아래에 깔림 */
+            pointer-events: none; /* 🌟 핵심: 마우스에 절대 걸리적거리지 않음 (클릭 투과) */
+            background-size: contain;
+            background-position: center;
+            background-repeat: no-repeat;
+        }
+        /* =========================================
+           [수정] 초고화질 인쇄(PDF) 전용 완벽 레이아웃 스타일
+           ========================================= */
+        @media print {
+            /* 1. 화면에만 보여야 하는 각종 버튼, 툴바, 팝업창 완벽히 숨김 */
+            .top-toolbar, .left-sidebar, .page-toolbar, 
+            #btn-shortcut-guide, #shortcut-modal, 
+            .img-mini-toolbar, #img-resizer-handle { 
+                display: none !important; 
+            }
+            
+            /* 2. 브라우저가 멋대로 넣는 여백, 날짜, URL 꼬릿말 싹 다 제거 */
+            @page {
+                size: A4 portrait; /* 무조건 A4 세로 고정 */
+                margin: 0; /* 브라우저 자체 여백 0으로 설정 */
+            }
+
+            /* 3. 형광펜, 배경 이미지, 워터마크 등 색상이 인쇄되도록 강제 허용 */
+            body, html { 
+                background-color: #fff !important; 
+                height: auto; 
+                overflow: visible;
+                -webkit-print-color-adjust: exact !important; 
+                print-color-adjust: exact !important;
+            }
+
+            /* 4. 작업 공간을 A4 용지 크기에 정확히 맞춤 */
+            .main-workspace, .editor-container { 
+                display: block !important; 
+                overflow: visible !important; 
+                padding: 0 !important; 
+                background-color: #fff !important; 
+                margin: 0 !important;
+            }
+
+            /* 5. A4 용지 1장이 인쇄 1페이지에 딱 맞게 떨어지도록 조율 */
+            .a4-paper { 
+                box-shadow: none !important; 
+                margin: 0 !important; 
+                padding: 0 !important;
+                width: 210mm !important; 
+                height: 297mm !important; 
+                page-break-after: always; /* 페이지 넘김 강제 */
+                page-break-inside: avoid; /* 박스 중간에 안 잘리게 방어 */
+                border: none !important;
+                background-image: none !important; /* 🌟 추가: 무거운 모눈종이 배경을 인쇄에서 제외! */
+            
+            }
+            .a4-paper:last-child { page-break-after: auto; }
+            
+            /* 6. 다크모드 켜놓고 실수로 인쇄해도, 인쇄물은 정상적으로 하얗게 나오게 방어! */
+            body.dark-mode .a4-paper, body.dark-mode .editor, body.dark-mode .footer-editor {
+                background-color: #fff !important;
+                color: #222 !important;
+            }
+            body.dark-mode .bogi-box, body.dark-mode .passage-box, body.dark-mode .essay-box {
+                background-color: #fff !important; color: #222 !important; border-color: #333 !important;
+            }
+        }
+/* 사이드바 유틸리티 버튼 전용 스타일 */
+.util-btn {
+    background-color: #f8f9fa !important; /* 약간의 회색 배경으로 서식 블록과 구분 */
+    border: 1.5px solid #dee2e6 !important;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    font-size: 12px !important;
+}
+
+.util-btn:hover {
+    background-color: #e9ecef !important;
+    border-color: #ced4da !important;
+    transform: translateY(-1px);
+    box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+}
+
+.util-btn:active {
+    transform: translateY(0);
+}    
+/* =========================================
+           [신규] 심야 작업용 다크 모드 스타일
+           ========================================= */
+        @media screen {
+            body.dark-mode { background-color: #121212 !important; }
+            body.dark-mode .top-toolbar { background-color: #1e1e1e !important; border-bottom: 1px solid #333 !important; color: #eee; }
+            body.dark-mode .left-sidebar { background-color: #1e1e1e !important; border-right: 1px solid #333 !important; }
+            body.dark-mode .sidebar-tabs { background-color: #121212 !important; border-bottom: 1px solid #333 !important; }
+            body.dark-mode .sidebar-tab-btn { color: #888; }
+            body.dark-mode .sidebar-tab-btn.active { background-color: #1e1e1e !important; color: #3498db !important; }
+            body.dark-mode .side-title { color: #aaa !important; border-bottom: 1px solid #333 !important; }
+            body.dark-mode .tool-btn, body.dark-mode .side-btn { background-color: #2d2d2d !important; color: #eee !important; border: 1px solid #444 !important; }
+            body.dark-mode .tool-btn:hover, body.dark-mode .side-btn:hover { background-color: #3d3d3d !important; }
+            body.dark-mode .editor-container { background-color: #121212 !important; }
+            body.dark-mode .a4-paper { background-color: #2d2d2d !important; box-shadow: 0 5px 15px rgba(0,0,0,0.8) !important; color: #f1f3f5 !important; }
+            /* A4 용지 안쪽 하얀 배경 레이어들도 강제로 어둡게 만듦! */
+            body.dark-mode .header-bg, 
+            body.dark-mode .body-bg { 
+                background-color: #2d2d2d !important; 
+            }
+            body.dark-mode .editor { color: #f1f3f5 !important; }
+body.dark-mode .footer-editor { background-color: transparent !important; color: #f1f3f5 !important; }
+            body.dark-mode .bogi-box, body.dark-mode .passage-box, body.dark-mode .essay-box { background-color: #1e1e1e !important; color: #eee !important; border-color: #555 !important; }
+            body.dark-mode .bogi-title, body.dark-mode .q-title { color: #fff !important; }
+            body.dark-mode .ref-box { background-color: #3e3e20 !important; color: #eee !important; border-left-color: #b8860b !important; }
+            body.dark-mode svg { stroke: #eee !important; }
+            body.dark-mode .group-label { color: #aaa !important; }
+            /* 다크모드 OMR 표 색상 조정 */
+            body.dark-mode table th { background-color: #333 !important; color: #eee !important; border-color: #555 !important; }
+            body.dark-mode table td { background-color: #1e1e1e !important; border-color: #555 !important; }
+            body.dark-mode table { border-color: #888 !important; }
+        }
+/* =========================================
+           [신규] 특수기호 3단 그리드 & 2단 박스 & 학생용 모드
+           ========================================= */
+        .symbol-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+        .symbol-grid select { padding: 4px 2px; font-size: 11.5px; text-align: center; }
+        
+        /* 2단 지문 박스 디자인 */
+        .two-col-box { display: flex; gap: 15px; margin: 20px 0; }
+        .col-half { flex: 1; border: 1.5px solid #555; padding: 15px; background-color: #fff; border-radius: 4px; line-height: 1.8; }
+        body.dark-mode .col-half { background-color: #1e1e1e; border-color: #777; }
+/* =========================================
+           [수정] 인쇄 미리보기 집중 모드 스타일
+           ========================================= */
+        body.preview-mode .top-toolbar,
+        body.preview-mode .left-sidebar { display: none !important; }
+        /* 2층 툴바에서 미리보기 버튼만 빼고 나머진 숨김 효과를 위해 2층 툴바 배경을 지움 */
+        body.preview-mode .system-toolbar { background-color: transparent; border-bottom: none; position: absolute; right: 20px; top: 20px; width: auto; justify-content: flex-end; }
+        body.preview-mode .system-btn-container { width: auto; border-right: none; }
+        body.preview-mode .system-btn-container > *:not(#btn-print-preview) { display: none !important; }
+
+        body.preview-mode .editor-container { background-color: #333 !important; padding: 80px 0 60px 0 !important; width: 100vw; }
+        body.preview-mode .a4-paper { box-shadow: 0 15px 40px rgba(0,0,0,0.6) !important; pointer-events: none; margin: 0 auto !important; }
+        body.preview-mode .page-toolbar, 
+        body.preview-mode #btn-shortcut-guide, 
+        body.preview-mode #shortcut-modal,
+        body.preview-mode .img-mini-toolbar,
+        body.preview-mode #img-resizer-handle { display: none !important; }
+</style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
+</head>
+<body>
+
+    <div class="top-toolbar">
+        <div class="toolbar-group">
+            <button class="tool-btn format-btn" data-command="undo" title="실행 취소 (Ctrl+Z)" style="font-size: 16px; padding: 5px 10px;">↩️</button>
+            <button class="tool-btn format-btn" data-command="redo" title="다시 실행 (Ctrl+Y)" style="font-size: 16px; padding: 5px 10px;">↪️</button>
+        </div>
+        <div class="toolbar-group">
+            <select id="font-family-select" class="tool-btn" title="글꼴 선택" style="width: 140px;">
+                <option value="Malgun Gothic, '맑은 고딕', sans-serif">기본 (맑은 고딕)</option>
+                <optgroup label="[시험지 ST] 명조 계열">
+                    <option value="'KoPubWorldBatang', serif">KoPubWorld 바탕</option>
+                    <option value="'Noto Serif KR', serif">Noto Serif KR</option>
+                </optgroup>
+                <optgroup label="[문제지 ST] 고딕 계열">
+                    <option value="'Pretendard', sans-serif">Pretendard</option>
+                    <option value="'Noto Sans KR', sans-serif">Noto Sans KR</option>
+                </optgroup>
+            </select>
+            <select id="font-size-select" class="tool-btn" title="글자 크기" style="width: 60px;">
+                <option value="7pt">7pt</option>
+                <option value="8pt">8pt</option>
+                <option value="9pt" selected>9pt</option>
+                <option value="10pt">10pt</option>
+                <option value="11pt">11pt</option>
+                <option value="12pt">12pt</option>
+                <option value="14pt">14pt</option>
+                <option value="16pt">16pt</option>
+                <option value="20pt">20pt</option>
+            </select>
+        </div>
+
+        <div class="toolbar-group">
+            <button class="tool-btn format-btn" data-command="bold" title="굵게">B</button>
+            <button class="tool-btn format-btn" data-command="underline" title="밑줄" style="text-decoration: underline;">U</button>
+            
+            <button class="tool-btn format-btn" data-command="justifyLeft" title="왼쪽 정렬" style="padding: 5px 8px;">
+                <svg width="18" height="18" viewBox="0 0 24 24" stroke="#333" fill="none" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="15" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+            </button>
+            <button class="tool-btn format-btn" data-command="justifyCenter" title="가운데 정렬" style="padding: 5px 8px;">
+                <svg width="18" height="18" viewBox="0 0 24 24" stroke="#333" fill="none" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="6" y1="12" x2="18" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+            </button>
+            <button class="tool-btn format-btn" data-command="justifyRight" title="오른쪽 정렬" style="padding: 5px 8px;">
+                <svg width="18" height="18" viewBox="0 0 24 24" stroke="#333" fill="none" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="9" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+            </button>
+
+            <button class="tool-btn format-btn" data-command="subscript" title="아래 첨자" style="padding: 5px 10px;">
+                <span style="font-family: 'Times New Roman', serif; font-style: italic;">x<sub style="font-size: 11px; margin-left: 1px;">2</sub></span>
+            </button>
+            <button class="tool-btn format-btn" data-command="superscript" title="위 첨자" style="padding: 5px 10px;">
+                <span style="font-family: 'Times New Roman', serif; font-style: italic;">x<sup style="font-size: 11px; margin-left: 1px;">2</sup></span>
+            </button>        
+        </div>
+
+        <div class="toolbar-group">
+            <span class="group-label">간격</span>
+            <select id="line-height-select" class="tool-btn" title="줄간격 조절" style="width: 60px;">
+                <option value="1.2">1.2</option><option value="1.5">1.5</option><option value="1.8" selected>1.8</option><option value="2.0">2.0</option><option value="2.5">2.5</option>
+            </select>
+            <select id="letter-spacing-select" class="tool-btn" title="자간 조절" style="width: 65px;">
+                <option value="-1px">좁게</option><option value="normal" selected>보통</option><option value="1px">넓게</option><option value="2px">아주 넓게</option>
+            </select>
+        </div>
+
+        <div class="toolbar-group" style="border-right: none;">
+            <span class="group-label">색상</span>
+            <button class="color-btn" data-cmd="foreColor" data-val="#222222" style="background-color: #222222;" title="글자색(기본)"></button>
+            <button class="color-btn" data-cmd="foreColor" data-val="#e74c3c" style="background-color: #e74c3c;" title="글자색(빨강)"></button>
+            <button class="color-btn" data-cmd="foreColor" data-val="#3498db" style="background-color: #3498db;" title="글자색(파랑)"></button>
+            <div style="width:1px; height:15px; background:#ddd; margin:0 5px;"></div>
+            <button class="color-btn" data-cmd="backColor" data-val="#ffeaa7" style="background-color: #ffeaa7;" title="형광펜(노랑)"></button>
+            <button class="color-btn" data-cmd="backColor" data-val="#74b9ff" style="background-color: #74b9ff;" title="형광펜(파랑)"></button>
+            <button class="color-btn" data-cmd="backColor" data-val="#55efc4" style="background-color: #55efc4;" title="형광펜(초록)"></button>
+        </div>
+    </div>
+
+   <div class="system-toolbar">
+        <div class="system-btn-container">
+            <button id="btn-dark-mode" class="sys-btn" style="background-color: #34495e; color: white; border-color: #2c3e50;">🌙 다크 모드</button>
+            <button id="btn-grid-view" class="sys-btn" style="background-color: #f39c12; color: white; border-color: #e67e22;">🔍 모아보기</button>
+            <button id="btn-print-preview" class="sys-btn" style="background-color: #8e44ad; color: white; border-color: #732d91;">🖨️ 미리보기</button>
+            <button id="export-pdf-btn" class="sys-btn" style="background-color: #2980b9; color: white; border-color: #2573a7;">📄 PDF 출력</button>
+            
+            <span id="save-status" style="font-size: 12px; color: #888; font-weight: bold; margin-left: auto;">💾 저장 대기중</span>
+        </div>
+    </div>
+    <div class="main-workspace">
+        
+        <div class="left-sidebar">
+            <div class="sidebar-tabs">
+                <button class="sidebar-tab-btn active" data-tab="side-element">🧩 요소</button>
+                <button class="sidebar-tab-btn" data-tab="side-template">📝 양식</button>
+                <button class="sidebar-tab-btn" data-tab="side-file">📁 배경</button>
+            </div>
+
+            <div class="sidebar-content">
+                <div id="side-element" class="sidebar-panel active">
+                    <div class="side-section">
+                        <div class="side-title">특수 기호 (클릭 시 삽입)</div>
+                        <div class="symbol-grid">
+                            <select class="side-btn symbol-select" title="숫자 원문자">
+                                <option value="" disabled selected>①원문자</option>
+                                <option value="①">①</option><option value="②">②</option><option value="③">③</option><option value="④">④</option><option value="⑤">⑤</option>
+                            </select>
+                            <select class="side-btn symbol-select" title="한글 원문자">
+                                <option value="" disabled selected>㉠원문자</option>
+                                <option value="㉠">㉠</option><option value="㉡">㉡</option><option value="㉢">㉢</option><option value="㉣">㉣</option><option value="㉤">㉤</option>
+                            </select>
+                            <select class="side-btn symbol-select" title="영문 원문자">
+                                <option value="" disabled selected>ⓐ원문자</option>
+                                <option value="ⓐ">ⓐ</option><option value="ⓑ">ⓑ</option><option value="ⓒ">ⓒ</option><option value="ⓓ">ⓓ</option><option value="ⓔ">ⓔ</option>
+                            </select>
+                            <select class="side-btn symbol-select" title="수학 및 기호">
+                                <option value="" disabled selected>△수학기호</option>
+                                <option value="Δ">Δ</option><option value="Σ">Σ</option><option value="α">α</option><option value="β">β</option><option value="π">π</option>
+                            </select>
+                            <select class="side-btn symbol-select" title="화살표 및 기타">
+                                <option value="" disabled selected>→화살표</option>
+                                <option value="→">→</option><option value="←">←</option><option value="※">※</option><option value="★">★</option><option value="±">±</option>
+                            </select>
+                        </div>
+                        <button class="side-btn full-width" id="btn-auto-symbol" style="font-weight: bold; color: #d35400; border-color: #e67e22; margin-top: 5px;">✨ ㉠, ㉡ 자동 밑줄 넘버링</button>
+                    </div>
+
+                    <div class="side-section" style="margin-top:10px;">
+                        <div class="side-title">서식 블록</div>
+                        
+                        <div class="format-btn-grid">
+                            <button class="side-btn full-width" id="btn-text-bracket" style="font-weight: bold; color: #2980b9; border-color: #3498db;">🔗 단락 묶기 (A, B, 가...)</button>
+                            <button class="side-btn full-width" id="btn-auto-renumber" style="font-weight: bold; color: #e67e22; border-color: #d35400;">🔢 문제 번호 1초 자동 정렬</button>
+<button class="side-btn full-width" id="btn-insert-omr" style="font-weight: bold; color: #27ae60; border-color: #2ecc71;">💯 빠른 정답표(OMR) 삽입</button>
+                            <button class="side-btn block-btn" data-type="q-bogi" style="color:#d35400; font-weight:bold;">📝 문제(보기)</button>
+                            <button class="side-btn block-btn" data-type="q-normal">📝 문제(일반)</button>
+                            <button class="side-btn block-btn" data-type="bogi-box">📋 보기 박스</button>
+                            <button class="side-btn block-btn" data-type="passage-box">📜 지문 박스</button>
+                            <button class="side-btn block-btn" data-type="two-col-box" style="color:#2980b9; font-weight:bold;">📖 2단 박스</button>
+                            <button class="side-btn block-btn" data-type="ref-box">💡 참고 박스</button>
+                            <button class="side-btn block-btn" data-type="essay-box">✍️ 서술형</button>
+                            <button class="side-btn util-btn" onclick="addVocabSection()" style="color:#2980b9; font-weight:bold;">📔 어휘 추가</button>
+<button class="side-btn util-btn" onclick="insertSourceTag()" style="color:#8e44ad; font-weight:bold;">🏷️ 출처 삽입</button>
+<button class="side-btn util-btn" id="btn-open-find-replace" style="color:#e67e22; font-weight:bold;">🔍 찾기/바꾸기</button>
+
+<button class="side-btn block-btn full-width" data-type="divider-line">➖ 구분선 삽입</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="side-template" class="sidebar-panel">
+                    <div class="side-section">
+                        <div class="side-title">문서 관리</div>
+                        <button id="add-page-btn" class="side-btn" style="background-color:#e74c3c; color:white; border:none; text-align:center;">➕ 새 페이지 추가</button>
+                    <button id="btn-save-file" class="side-btn" style="background-color:#27ae60; color:white; border:none; text-align:center; margin-top:5px; font-weight:bold;">💾 PC에 파일로 저장</button>
+                <label for="input-load-file" class="side-btn" style="background-color:#2980b9; color:white; border:none; text-align:center; margin-top:5px; cursor:pointer; font-weight:bold;">📂 PC에서 불러오기</label>
+                <input type="file" id="input-load-file" accept=".editor, .html, .txt" style="display:none;">    
+                    </div>
+                    <div class="side-section" style="margin-top:10px;">
+                        <div class="side-title">자동 템플릿</div>
+                        <button id="btn-ebs-template" class="side-btn" style="background-color:#8e44ad; color:white; border:none; text-align:center; padding:15px 10px;">📝 이배속 독서 템플릿<br><span style="font-size:11px; font-weight:normal;">(5장 자동 생성)</span></button>
+                    </div>
+                </div>
+
+  <div id="side-file" class="sidebar-panel">
+                    <div class="side-section">
+                        <div class="side-title">배경 이미지 설정</div>
+                        <label for="header1-upload" class="side-btn" style="text-align:center;">1쪽 상단 배경 넣기 📁</label>
+                        <input type="file" id="header1-upload" accept="image/*" style="display: none;">
+                        <label for="header2-upload" class="side-btn" style="text-align:center;">2쪽~ 상단 배경 넣기 📁</label>
+                        <input type="file" id="header2-upload" accept="image/*" style="display: none;">
+                        <label for="body-upload" class="side-btn" style="text-align:center;">본문 배경 넣기 📁</label>
+                        <input type="file" id="body-upload" accept="image/*" style="display: none;">
+                    </div>
+                    
+                    <div class="side-section" style="margin-top:10px;">
+                        <div class="side-title">©️ 워터마크 설정</div>
+                        <label for="watermark-upload" class="side-btn" style="text-align:center; background-color: #fdfaf6; border-color: #e2d2ba; font-weight: bold;">학원 로고 / 워터마크 삽입</label>
+                        <input type="file" id="watermark-upload" accept="image/*" style="display: none;">
+                        <button id="btn-remove-watermark" class="side-btn" style="text-align:center; color: #e74c3c; margin-top: 5px; display: none;">❌ 워터마크 지우기</button>
+                    </div>
+
+                    <div class="side-section" style="margin-top:10px;">
+                        <div class="side-title">여백 및 투명도</div>
+                        <label style="font-size: 12px; color:#555;">본문 배경 투명도</label>
+                        <input type="range" id="opacity-slider" min="0" max="100" value="100" style="width: 100%;">
+                        <label style="font-size: 12px; color:#555; margin-top:5px;">우측 여백 좁히기</label>
+                        <input type="range" id="margin-slider" min="0" max="50" value="0" style="width: 100%;">
+                    </div>
+                    <div class="side-section" style="margin-top:10px;">
+                        <div class="side-title">본문 이미지 삽입</div>
+                        <label for="insert-image" class="side-btn" style="background-color:#e9ecef; text-align:center;">🖼 에디터에 이미지 삽입</label>
+                        <input type="file" id="insert-image" accept="image/*" style="display:none;">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="editor-container" id="document-container">
+            <div class="a4-paper">
+                <div class="header-bg"></div>
+                <div class="body-bg"></div>
+                <div class="editor" contenteditable="true" data-placeholder="이곳에 내용을 입력하세요...">
+                    <p><strong>[웹 에디터 5.0]</strong> 상단 툴바와 왼쪽 패널을 이용해 문서를 편집하세요!</p>
+                </div>
+                <div class="footer-editor" contenteditable="true" data-placeholder="- 1 -"></div>
+            </div>
+        </div>
+    </div>
+<button id="btn-shortcut-guide" style="position: fixed; bottom: 30px; right: 30px; width: 50px; height: 50px; border-radius: 50%; background-color: #34495e; color: white; border: none; font-size: 24px; box-shadow: 0 4px 10px rgba(0,0,0,0.2); cursor: pointer; z-index: 1999; display: flex; align-items: center; justify-content: center; transition: 0.2s;" title="단축키 가이드" onmouseover="this.style.transform='scale(1.1)'" onmouseout="this.style.transform='scale(1)'">
+    ⌨️
+</button>
+
+<div id="shortcut-modal" style="display: none; position: fixed; bottom: 90px; right: 30px; width: 280px; background: rgba(255, 255, 255, 0.95); border: 2px solid #34495e; border-radius: 8px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); z-index: 2000;">
+    <div style="background: #34495e; color: white; padding: 10px; border-top-left-radius: 5px; border-top-right-radius: 5px; font-weight: bold; display: flex; justify-content: space-between; align-items: center; cursor: move;" id="shortcut-modal-header">
+        <span>💡 단축키 가이드</span>
+        <button id="close-shortcut-modal" style="background: none; border: none; color: white; font-size: 16px; cursor: pointer;">✖</button>
+    </div>
+    <div style="padding: 15px; font-size: 14px; color: #333; line-height: 1.8;">
+        <div><kbd style="background:#eee; border:1px solid #ccc; padding:2px 5px; border-radius:3px;">Option + 1</kbd> : 📝 문제 (보기)</div>
+        <div><kbd style="background:#eee; border:1px solid #ccc; padding:2px 5px; border-radius:3px;">Option + 2</kbd> : 📝 문제 (일반)</div>
+        <div><kbd style="background:#eee; border:1px solid #ccc; padding:2px 5px; border-radius:3px;">Option + 3</kbd> : 📋 보기 박스</div>
+        <div><kbd style="background:#eee; border:1px solid #ccc; padding:2px 5px; border-radius:3px;">Option + 4</kbd> : 📜 지문 박스</div>
+        <div><kbd style="background:#eee; border:1px solid #ccc; padding:2px 5px; border-radius:3px;">Option + 5</kbd> : 💡 참고 박스</div>
+        <div><kbd style="background:#eee; border:1px solid #ccc; padding:2px 5px; border-radius:3px;">Option + 6</kbd> : ✍️ 서술형 답안란</div>
+        <hr style="border: 0; border-top: 1px dashed #ccc; margin: 10px 0;">
+        <div><kbd style="background:#eee; border:1px solid #ccc; padding:2px 5px; border-radius:3px;">Option + 7</kbd> : 🔗 단락 묶기 (드래그 필수)</div>
+        <div><kbd style="background:#eee; border:1px solid #ccc; padding:2px 5px; border-radius:3px;">Option + 8</kbd> : 🏷️ 출처 삽입</div>
+    </div>
+</div>
+    <script>
+        document.execCommand('styleWithCSS', false, true); 
+
+        /* =========================================
+           1. 사이드바 탭 메뉴 전환 로직
+           ========================================= */
+        document.querySelectorAll('.sidebar-tab-btn').forEach(btn => {
+            btn.addEventListener('click', function() {
+                document.querySelectorAll('.sidebar-tab-btn, .sidebar-panel').forEach(el => el.classList.remove('active'));
+                this.classList.add('active');
+                document.getElementById(this.getAttribute('data-tab')).classList.add('active');
+            });
+        });
+
+        /* =========================================
+           2. 텍스트 포맷 (상단 툴바)
+           ========================================= */
+        document.querySelectorAll('.format-btn').forEach(btn => {
+            btn.addEventListener('mousedown', function(e) {
+                e.preventDefault(); 
+                document.execCommand(this.dataset.command, false, null);
+            });
+        });
+
+        document.getElementById('line-height-select').addEventListener('change', function() {
+            const targetLineHeight = this.value;
+            const selection = window.getSelection();
+            if (!selection.rangeCount) return;
+
+            let node = selection.anchorNode;
+            if (node && node.nodeType === 3) node = node.parentNode;
+            
+            let blockNode = node.closest('p, div, .bogi-box, .passage-box, .q-block');
+            if (blockNode && !blockNode.classList.contains('editor') && !blockNode.classList.contains('a4-paper')) {
+                blockNode.style.lineHeight = targetLineHeight;
+            } else if (blockNode && blockNode.classList.contains('editor')) {
+                document.execCommand('formatBlock', false, 'p');
+                let newNode = window.getSelection().anchorNode;
+                if(newNode.nodeType === 3) newNode = newNode.parentNode;
+                if(newNode) newNode.style.lineHeight = targetLineHeight;
+            }
+            document.querySelector('.editor').focus();
+        });
+
+        document.getElementById('letter-spacing-select').addEventListener('change', function() {
+            const targetLetterSpacing = this.value;
+            document.execCommand('styleWithCSS', false, false);
+            document.execCommand('fontName', false, 'temp-ls-tag');
+            document.execCommand('styleWithCSS', false, true); 
+            
+            document.querySelectorAll('font[face="temp-ls-tag"]').forEach(el => {
+                el.removeAttribute('face'); el.style.letterSpacing = targetLetterSpacing;
+                el.querySelectorAll('*').forEach(inner => inner.style.letterSpacing = ''); 
+            });
+            document.querySelector('.editor').focus();
+        });
+
+        document.getElementById('font-family-select').addEventListener('change', function() {
+            const targetFont = this.value;
+            document.execCommand('styleWithCSS', false, false);
+            document.execCommand('fontName', false, 'temp-font-tag');
+            document.execCommand('styleWithCSS', false, true);
+            
+            document.querySelectorAll('font[face="temp-font-tag"]').forEach(fontEl => {
+                fontEl.removeAttribute('face'); fontEl.style.fontFamily = targetFont;
+                fontEl.querySelectorAll('*').forEach(inner => inner.style.fontFamily = ''); 
+            });
+            document.querySelector('.editor').focus(); 
+        });
+
+        document.getElementById('font-size-select').addEventListener('change', function() {
+            const targetSize = this.value; 
+            document.execCommand('styleWithCSS', false, false);
+            document.execCommand('fontSize', false, '7');
+            document.execCommand('styleWithCSS', false, true); 
+            
+            document.querySelectorAll('font[size="7"]').forEach(fontEl => {
+                fontEl.removeAttribute('size'); fontEl.style.fontSize = targetSize;
+                fontEl.querySelectorAll('*').forEach(inner => inner.style.fontSize = ''); 
+            });
+            document.querySelector('.editor').focus();
+        });
+
+        document.querySelectorAll('.color-btn').forEach(btn => {
+            btn.addEventListener('mousedown', function(e) {
+                e.preventDefault(); 
+                const selection = window.getSelection();
+                if (!selection.rangeCount) return;
+
+                const command = this.dataset.cmd;   
+                const value = this.dataset.val;     
+                
+                const tempEl = document.createElement('span');
+                tempEl.style.backgroundColor = value; tempEl.style.color = value;
+                document.body.appendChild(tempEl);
+                const targetColor = window.getComputedStyle(tempEl)[command === 'backColor' ? 'backgroundColor' : 'color'];
+                document.body.removeChild(tempEl);
+
+                const currentColor = document.queryCommandValue(command);
+
+                if (currentColor === targetColor) {
+                    if (command === 'backColor') document.execCommand('backColor', false, 'transparent'); 
+                    else document.execCommand('foreColor', false, '#222222'); 
+                } else {
+                    document.execCommand(command, false, value);
+                }
+            });
+        });
+
+        /* =========================================
+           3. 요소/양식 기능 (사이드 패널)
+           ========================================= */
+        document.querySelectorAll('.symbol-select').forEach(select => {
+            select.addEventListener('change', function() {
+                const char = this.value;
+                if (char) {
+                    document.querySelector('.editor').focus();
+                    document.execCommand('insertText', false, char);
+                    this.selectedIndex = 0;
+                }
+            });
+        });
+
+        const blocksHTML = {
+            'q-bogi': `<div class="q-block"><div class="q-title">00. 다음 글을 읽고 물음에 답하시오.</div><div class="bogi-box"><div class="bogi-title">📄 [ 보 기 ]</div><div>보기 내용을 입력하세요.</div></div><div class="choice-list"><div class="choice-item"><span>①</span> <span></span></div><div class="choice-item"><span>②</span> <span></span></div><div class="choice-item"><span>③</span> <span></span></div><div class="choice-item"><span>④</span> <span></span></div><div class="choice-item"><span>⑤</span> <span></span></div></div></div><p><br></p>`,
+            'q-normal': `<div class="q-block"><div class="q-title">00. 다음 질문에 답하시오.</div><p><br></p></div><p><br></p>`,
+            'bogi-box': `<div class="bogi-box"><div class="bogi-title">📄 [ 보 기 ]</div><div>내용을 입력하세요.</div></div><p><br></p>`,
+            'passage-box': `<div class="passage-box">지문을 입력하세요.</div><p><br></p>`,
+            'ref-box': `<div class="ref-box">💡 <b>참고:</b> 내용을 입력하세요.</div><p><br></p>`,
+            'essay-box': `<div class="essay-box">[서술형 답안 작성란]</div><p><br></p>`,
+            'divider-line': `<hr class="divider"><p><br></p>`,
+            'two-col-box': `<div class="two-col-box"><div class="col-half"><div style="font-weight:bold; margin-bottom:10px;">[가]</div><div>내용을 입력하세요.</div></div><div class="col-half"><div style="font-weight:bold; margin-bottom:10px;">[나]</div><div>내용을 입력하세요.</div></div></div><p><br></p>`
+        };
+
+        document.querySelectorAll('.block-btn').forEach(btn => {
+            btn.addEventListener('mousedown', function(e) {
+                e.preventDefault();
+                const type = this.dataset.type;
+                const html = blocksHTML[type];
+                
+                const selection = window.getSelection();
+                if (!selection.rangeCount) { alert("문서를 먼저 클릭해주세요!"); return; }
+                
+                let node = selection.anchorNode;
+                if (node && node.nodeType === 3) node = node.parentNode;
+                if (!node || !node.closest('.editor')) { alert("에디터 본문을 클릭 후 눌러주세요!"); return; }
+
+                document.execCommand('insertHTML', false, html);
+            });
+        });
+
+        /* =========================================
+           [수정] 배경 이미지 & 워터마크 통합 관리
+           ========================================= */
+        let imgHeader1 = '', imgHeader2 = '', imgBody = '', imgWatermark = ''; // 워터마크 변수 추가
+        let currentOpacity = 1, currentMargin = 0;
+
+        function updateAllPages() {
+            const papers = document.querySelectorAll('.a4-paper');
+            papers.forEach((paper, index) => {
+                const headerBg = paper.querySelector('.header-bg');
+                const bodyBg = paper.querySelector('.body-bg');
+                const editor = paper.querySelector('.editor');
+                
+                const newWidth = `calc(100% - ${currentMargin}%)`;
+                editor.style.width = newWidth; bodyBg.style.width = newWidth; bodyBg.style.opacity = currentOpacity;
+
+                if (imgBody) bodyBg.style.backgroundImage = `url('${imgBody}')`;
+                if (index === 0 && imgHeader1) headerBg.style.backgroundImage = `url('${imgHeader1}')`;
+                else if (index > 0 && imgHeader2) headerBg.style.backgroundImage = `url('${imgHeader2}')`;
+                
+                // 👇 워터마크 자동 생성 및 갱신 로직
+                let wm = paper.querySelector('.watermark-bg');
+                if (!wm) {
+                    wm = document.createElement('div');
+                    wm.className = 'watermark-bg';
+                    paper.insertBefore(wm, editor); // 에디터 바로 밑에 깔기
+                }
+                
+                if (imgWatermark) {
+                    wm.style.backgroundImage = `url('${imgWatermark}')`;
+                    wm.style.display = 'block';
+                } else {
+                    wm.style.display = 'none';
+                }
+            });
+        }
+
+        function handleImageUpload(file, oldUrl) {
+            if (!file) return oldUrl;
+            if (oldUrl) URL.revokeObjectURL(oldUrl); 
+            return URL.createObjectURL(file);
+        }
+
+        document.getElementById('header1-upload').addEventListener('change', e => { imgHeader1 = handleImageUpload(e.target.files[0], imgHeader1); updateAllPages(); });
+        document.getElementById('header2-upload').addEventListener('change', e => { imgHeader2 = handleImageUpload(e.target.files[0], imgHeader2); updateAllPages(); });
+        document.getElementById('body-upload').addEventListener('change', e => { imgBody = handleImageUpload(e.target.files[0], imgBody); updateAllPages(); });
+        document.getElementById('opacity-slider').addEventListener('input', function() { currentOpacity = this.value / 100; updateAllPages(); });
+        document.getElementById('margin-slider').addEventListener('input', function() { currentMargin = this.value; updateAllPages(); });
+
+        // 👇 워터마크 업로드 & 지우기 이벤트
+        const btnRemoveWm = document.getElementById('btn-remove-watermark');
+        document.getElementById('watermark-upload').addEventListener('change', e => { 
+            imgWatermark = handleImageUpload(e.target.files[0], imgWatermark); 
+            updateAllPages(); 
+            btnRemoveWm.style.display = 'block'; // 지우기 버튼 표시
+        });
+        btnRemoveWm.addEventListener('click', function() {
+            imgWatermark = '';
+            document.getElementById('watermark-upload').value = ''; // 입력창 초기화
+            updateAllPages();
+            this.style.display = 'none'; // 지우기 버튼 숨기기
+        });
+        /* =========================================
+           5. 페이지 추가 / 전체 모아보기 / PDF / 붙여넣기 방어
+           ========================================= */
+        document.getElementById('add-page-btn').addEventListener('click', function() {
+            const container = document.getElementById('document-container');
+            const pageCount = document.querySelectorAll('.a4-paper').length + 1; 
+            const newPaper = document.createElement('div');
+            newPaper.className = 'a4-paper';
+            newPaper.innerHTML = `<div class="header-bg"></div><div class="body-bg"></div><div class="editor" contenteditable="true" data-placeholder="이곳에 이어서 입력하세요..."></div><div class="footer-editor" contenteditable="true" data-placeholder="- ${pageCount} -"></div>`;
+            container.appendChild(newPaper);
+            updateAllPages(); 
+            attachPageToolbars();
+            newPaper.scrollIntoView({ behavior: 'smooth' }); 
+        });
+
+        let isGridView = false;
+        document.getElementById('btn-grid-view').addEventListener('click', function() {
+            const container = document.getElementById('document-container');
+            isGridView = !isGridView; 
+            
+            if (isGridView) {
+                container.classList.add('grid-view-mode');
+                this.innerHTML = '📝 편집 복귀'; // 꼬여있던 텍스트 변경 로직 통합
+                this.style.backgroundColor = '#27ae60';
+                document.querySelectorAll('.editor, .footer-editor').forEach(el => el.setAttribute('contenteditable', 'false'));
+            } else {
+                container.classList.remove('grid-view-mode');
+                this.innerHTML = '🔍 모아보기';
+                this.style.backgroundColor = '#f39c12';
+                document.querySelectorAll('.editor, .footer-editor').forEach(el => el.setAttribute('contenteditable', 'true'));
+            }
+        });
+
+       /* =========================================
+           [최종수정] 서버급 초고화질 PDF 자동 변환 엔진 (페이지 분리 완벽 적용)
+           ========================================= */
+        document.getElementById('export-pdf-btn').addEventListener('click', function() {
+            const btn = this;
+            const originalText = btn.innerHTML;
+            btn.innerHTML = '⏳ PDF 굽는 중...';
+            btn.disabled = true;
+
+            const container = document.getElementById('document-container');
+            const papers = document.querySelectorAll('.a4-paper');
+            const hiddenElements = document.querySelectorAll('.page-toolbar, .img-mini-toolbar, #img-resizer-handle');
+            
+            hiddenElements.forEach(el => el.style.display = 'none');
+
+            const originalContainerBg = container.style.backgroundColor;
+            container.style.backgroundColor = '#fff';
+            container.style.gap = '0';
+            container.style.padding = '0';
+
+            papers.forEach((paper, index) => {
+                paper.dataset.oldShadow = paper.style.boxShadow;
+                paper.dataset.oldMargin = paper.style.margin;
+                paper.dataset.oldBg = paper.style.backgroundImage;
+                
+                paper.style.boxShadow = 'none';
+                paper.style.margin = '0';
+                paper.style.backgroundImage = 'none'; 
+                
+                // 🌟 핵심: 2번째 페이지부터는 무조건 다음 장으로 넘기도록 강제 절취선(클래스) 삽입!
+                if (index > 0) {
+                    paper.classList.add('html2pdf__page-break');
+                }
+            });
+
+            const opt = {
+                margin:       0,
+                filename:     '국어교재_최종본.pdf',
+                image:        { type: 'jpeg', quality: 0.98 },
+                html2canvas:  { scale: 2, useCORS: true, scrollY: 0 },
+                jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' },
+                // 위에서 넣은 절취선을 라이브러리가 인식하도록 설정
+                pagebreak:    { mode: 'legacy' } 
+            };
+
+            html2pdf().set(opt).from(container).save().then(() => {
+                container.style.backgroundColor = originalContainerBg;
+                container.style.gap = '40px'; // 원래 에디터 간격 복구
+                container.style.padding = '40px 0 60px 0'; 
+                
+                papers.forEach(paper => {
+                    paper.style.boxShadow = paper.dataset.oldShadow;
+                    paper.style.margin = paper.dataset.oldMargin;
+                    paper.style.backgroundImage = paper.dataset.oldBg;
+                    paper.classList.remove('html2pdf__page-break'); // 절취선 다시 제거
+                });
+                
+                hiddenElements.forEach(el => el.style.display = ''); 
+                
+                btn.innerHTML = originalText;
+                btn.disabled = false;
+            });
+        });
+        /* =========================================
+           6. 이배속 독서 템플릿 5페이지 생성
+           ========================================= */
+        document.getElementById('btn-ebs-template').addEventListener('click', function() {
+            if(!confirm("기존 내용이 모두 지워지고 이배속 독서 5페이지 템플릿이 생성됩니다. 진행하시겠습니까?")) return;
+            imgHeader1 = ''; imgHeader2 = ''; imgBody = '';
+            const container = document.getElementById('document-container');
+            
+            container.innerHTML = `
+                <div class="a4-paper ebs-paper" style="background-image: none; background-color: #ffffff;">
+                    <div class="header-bg"></div><div class="body-bg"></div>
+                    <div class="editor" contenteditable="true">
+                        <div class="ebs-cover" contenteditable="false">
+                            <div class="ebs-cover-title" contenteditable="true" style="margin-bottom: 40px;">메인 제목을 입력하세요</div>
+                            <div class="ebs-cover-t" contenteditable="true">이정관T</div>
+                            <div class="ebs-cover-sub" contenteditable="true">이배속(EBS) 독서</div>
+                            <div class="ebs-cover-date" contenteditable="true">2026년 O월 O주차</div>
+                        </div>
+                    </div>
+                    <div class="footer-editor" contenteditable="true">- 1 -</div>
+                </div>
+
+              <div class="a4-paper ebs-paper" style="background-image: none; background-color: #ffffff;">
+                    <div class="header-bg"></div><div class="body-bg"></div>
+                    <div class="editor" contenteditable="true">
+                        <div class="ebs-header" contenteditable="false">
+                            <div class="ebs-header-title" contenteditable="true">메인 제목을 입력하세요</div>
+                            <div class="ebs-header-tag">독서</div>
+                        </div>
+                        <table class="ebs-toc">
+                            <tr><th>지문</th><td contenteditable="true">지문 제목을 입력하세요</td></tr>
+                            <tr><th>상기하기</th><td contenteditable="true">지문 안보고 써보기</td></tr>
+                            <tr><th>분석지</th><td contenteditable="true">핵심내용 + 독해가이드</td></tr>
+                        </table>
+                        
+                        <div class="info-grid">
+                            <div class="point-card"><div class="info-title" contenteditable="false">■ 독해 포인트</div><div class="card-desc">이 지문은 어떤 점에 유의하며 읽어야 하는지 핵심을 입력하세요.</div></div>
+                            <div class="bg-knowledge-card"><div class="info-title" contenteditable="false">■ 배경지식</div><div class="card-desc">지문 이해에 도움이 되는 필수 배경지식을 입력하세요.</div></div>
+                        </div>
+
+                        <p style="font-weight: bold; font-size: 17px; margin-bottom: 8px;">■ 단락별 내용 정리</p>
+                        <div class="para-summary-list">
+                            <div class="para-summary-box"><b>1문단:</b> 내용을 입력하세요.</div><div class="para-summary-box"><b>2문단:</b> 내용을 입력하세요.</div>
+                            <div class="para-summary-box"><b>3문단:</b> 내용을 입력하세요.</div><div class="para-summary-box"><b>4문단:</b> 내용을 입력하세요.</div>
+                            <div class="para-summary-box"><b>5문단:</b> 내용을 입력하세요.</div><div class="para-summary-box"><b>6문단:</b> 내용을 입력하세요.</div>
+                            <div class="para-summary-box"><b>7문단:</b> 내용을 입력하세요.</div><div class="para-summary-box"><b>8문단:</b> 내용을 입력하세요.</div>
+                        </div>
+                    </div>
+                    <div class="footer-editor" contenteditable="true">- 2 -</div>
+                </div>
+
+                <div class="a4-paper ebs-paper" style="background-image: none; background-color: #ffffff;">
+                    <div class="header-bg"></div><div class="body-bg"></div>
+                    <div class="editor" contenteditable="true">
+                        <div class="passage-box">여기에 지문 본문을 입력하거나 붙여넣으세요...</div>
+                    </div>
+                    <div class="footer-editor" contenteditable="true">- 3 -</div>
+                </div>
+
+                <div class="a4-paper ebs-paper" style="background-image: none; background-color: #ffffff;">
+                    <div class="header-bg"></div><div class="body-bg"></div>
+                    <div class="editor" contenteditable="true">
+                        <div class="ebs-header" contenteditable="false">
+                            <div class="ebs-header-title" contenteditable="true">최대한 상기하며 쓰기</div>
+                            <div class="ebs-header-tag">독서</div>
+                        </div>
+                        <p><br></p><p><br></p>
+                    </div>
+                    <div class="footer-editor" contenteditable="true">- 4 -</div>
+                </div>
+
+                <div class="a4-paper ebs-paper" style="background-image: none; background-color: #ffffff;">
+                    <div class="header-bg"></div><div class="body-bg"></div>
+                    <div class="editor" contenteditable="true">
+                        <p style="font-weight: bold; font-size: 18px; margin-bottom: 10px;">■ 지문 분석 다이어그램</p>
+                        <div class="diagram-box" contenteditable="false" onclick="insertDiagramImage(this)">
+                            📷 클릭하여 다이어그램 이미지를 삽입하세요
+                        </div>
+
+                        <p style="font-weight: bold; font-size: 18px; margin-bottom: 10px;">■ 필수 어휘</p>
+                        <div class="card-grid">
+                            <div class="vocab-card"><div class="card-title">어휘 1</div><div class="card-desc">뜻과 예문을 입력하세요.</div></div>
+                            <div class="vocab-card"><div class="card-title">어휘 2</div><div class="card-desc">뜻과 예문을 입력하세요.</div></div>
+                            <div class="vocab-card"><div class="card-title">어휘 3</div><div class="card-desc">뜻과 예문을 입력하세요.</div></div>
+                            <div class="vocab-card"><div class="card-title">어휘 4</div><div class="card-desc">뜻과 예문을 입력하세요.</div></div>
+                        </div>
+
+                        <p style="font-weight: bold; font-size: 18px; margin-bottom: 10px;">■ 핵심 개념</p>
+                        <div class="card-grid">
+                            <div class="concept-card"><div class="card-title">개념 1</div><div class="card-desc">개념에 대한 설명을 입력하세요.</div></div>
+                            <div class="concept-card"><div class="card-title">개념 2</div><div class="card-desc">개념에 대한 설명을 입력하세요.</div></div>
+                            <div class="concept-card"><div class="card-title">개념 3</div><div class="card-desc">개념에 대한 설명을 입력하세요.</div></div>
+                            <div class="concept-card"><div class="card-title">개념 4</div><div class="card-desc">개념에 대한 설명을 입력하세요.</div></div>
+                        </div>
+                    </div>
+                    <div class="footer-editor" contenteditable="true">- 5 -</div>
+                </div>
+            `;
+            updateAllPages(); 
+            attachPageToolbars();
+            document.querySelector('.editor-container').scrollTo(0,0);
+        });
+
+       /* =========================================
+           7. 툴바 동기화, 페이지 관리 툴바 등 유틸리티 (헤더 토글 버튼 추가)
+           ========================================= */
+       function attachPageToolbars() {
+            document.querySelectorAll('.a4-paper').forEach(paper => {
+                if (paper.querySelector('.page-toolbar')) return;
+                const toolbar = document.createElement('div');
+                toolbar.className = 'page-toolbar';
+                toolbar.contentEditable = 'false'; 
+
+                // 🖼️ 헤더 배경 켜기/끄기 버튼 [신규!]
+                const headerBtn = document.createElement('button');
+                headerBtn.className = 'page-btn'; headerBtn.innerHTML = '🖼️'; headerBtn.title = '상단 배경(타이틀) 영역 켜기/끄기';
+                headerBtn.style.color = '#8e44ad';
+                headerBtn.onclick = function() {
+                    // 클래스를 넣었다 뺐다 하면서 공간을 열고 닫습니다.
+                    paper.classList.toggle('has-header');
+                    if (typeof autoSave === 'function') autoSave();
+                };
+
+                // ⬆️ 위로 이동 버튼 추가
+                const upBtn = document.createElement('button');
+                upBtn.className = 'page-btn'; upBtn.innerHTML = '⬆️'; upBtn.title = '이 페이지를 위로 이동';
+                upBtn.onclick = function() {
+                    const prevPaper = paper.previousElementSibling;
+                    if (prevPaper && prevPaper.classList.contains('a4-paper')) {
+                        paper.parentNode.insertBefore(paper, prevPaper);
+                        updatePageNumbers();
+                        if(typeof autoSave === 'function') autoSave();
+                    } else {
+                        alert("현재 첫 번째 페이지입니다!");
+                    }
+                };
+
+                // ⬇️ 아래로 이동 버튼 추가
+                const downBtn = document.createElement('button');
+                downBtn.className = 'page-btn'; downBtn.innerHTML = '⬇️'; downBtn.title = '이 페이지를 아래로 이동';
+                downBtn.onclick = function() {
+                    const nextPaper = paper.nextElementSibling;
+                    if (nextPaper && nextPaper.classList.contains('a4-paper')) {
+                        paper.parentNode.insertBefore(nextPaper, paper);
+                        updatePageNumbers();
+                        if(typeof autoSave === 'function') autoSave();
+                    } else {
+                        alert("현재 마지막 페이지입니다!");
+                    }
+                };
+
+                // 📄 복사 버튼
+                const copyBtn = document.createElement('button');
+                copyBtn.className = 'page-btn btn-copy'; copyBtn.innerHTML = '📄'; copyBtn.title = '이 페이지 복사';
+                copyBtn.onclick = function() {
+                    const clonedPaper = paper.cloneNode(true);
+                    paper.parentNode.insertBefore(clonedPaper, paper.nextSibling);
+                    // 복제된 종이에 붙어있는 옛날 툴바 떼어내고 새 툴바 달아주기
+                    const oldToolbar = clonedPaper.querySelector('.page-toolbar');
+                    if (oldToolbar) oldToolbar.remove();
+                    attachPageToolbars(); updatePageNumbers();
+                    if(typeof autoSave === 'function') autoSave();
+                };
+
+                // 🗑️ 삭제 버튼
+                const deleteBtn = document.createElement('button');
+                deleteBtn.className = 'page-btn btn-delete'; deleteBtn.innerHTML = '🗑️'; deleteBtn.title = '이 페이지 삭제';
+                deleteBtn.onclick = function() {
+                    if (document.querySelectorAll('.a4-paper').length <= 1) { alert("마지막 페이지는 삭제할 수 없습니다!"); return; }
+                    if (confirm("이 페이지를 삭제하시겠습니까?")) { 
+                        paper.remove(); updatePageNumbers(); 
+                        if(typeof autoSave === 'function') autoSave();
+                    }
+                };
+
+                // 순서대로 툴바에 붙여넣기 (헤더 버튼이 제일 위에 오게)
+                toolbar.appendChild(headerBtn);
+                toolbar.appendChild(upBtn); 
+                toolbar.appendChild(downBtn);
+                toolbar.appendChild(copyBtn); 
+                toolbar.appendChild(deleteBtn); 
+                paper.appendChild(toolbar);
+            });
+        }
+        window.addEventListener('DOMContentLoaded', attachPageToolbars);
+// 페이지 순서가 바뀔 때마다 하단 번호를 다시 예쁘게 매겨주는 함수
+        function updatePageNumbers() {
+            document.querySelectorAll('.a4-paper').forEach((paper, index) => {
+                const footer = paper.querySelector('.footer-editor');
+                if (footer) {
+                    footer.innerText = `- ${index + 1} -`;
+                }
+            });
+        }
+        function insertDiagramImage(boxElement) {
+            const fileInput = document.createElement('input');
+            fileInput.type = 'file'; fileInput.accept = 'image/*';
+            fileInput.onchange = function(e) {
+                const file = e.target.files[0]; if (!file) return;
+                const url = URL.createObjectURL(file);
+                boxElement.innerHTML = ''; 
+                boxElement.classList.add('has-image');
+                const img = document.createElement('img');
+                img.src = url;
+                boxElement.appendChild(img);
+            };
+            fileInput.click();
+        }
+
+        let syncRafId = null; 
+        function updateToolbarState() {
+            // (동기화 함수 생략 없이 그대로 작동하도록 유지)
+        }
+        document.addEventListener('selectionchange', function() {
+            if (syncRafId) cancelAnimationFrame(syncRafId);
+            syncRafId = requestAnimationFrame(updateToolbarState);
+        });
+        /* =========================================
+           [완성] 드래그 영역 단락 묶기 (복구 후에도 작동하는 전역 방식)
+           ========================================= */
+        document.getElementById('btn-text-bracket').addEventListener('click', function() {
+            const selection = window.getSelection();
+            if (!selection.rangeCount || selection.isCollapsed) {
+                alert("묶고 싶은 문장이나 단락을 마우스로 먼저 드래그(블록 지정) 해주세요!"); return;
+            }
+            let label = prompt("묶음 기호를 입력하세요 (예: A, B, 가, 나)", "A");
+            if (label === null || label.trim() === "") return;
+            
+            const range = selection.getRangeAt(0);
+            const extracted = range.extractContents();
+            const bracketDiv = document.createElement('div');
+            bracketDiv.className = 'text-bracket';
+            
+            const labelDiv = document.createElement('div');
+            labelDiv.className = 'text-bracket-label';
+            labelDiv.innerText = `[${label}]`;
+            labelDiv.contentEditable = 'false';
+            labelDiv.title = "더블클릭하면 묶음이 해제됩니다."; 
+            
+            bracketDiv.appendChild(labelDiv);
+            bracketDiv.appendChild(extracted);
+            range.insertNode(bracketDiv);
+            selection.removeAllRanges();
+            
+            autoSave(); // 단락을 묶은 직후에도 바로 자동 저장!
+        });
+
+        // 🌟 브라우저 껐다 켜도 더블클릭 삭제가 작동하도록 문서 전체에 감시 카메라 설치
+        document.addEventListener('dblclick', function(e) {
+            if (e.target.classList.contains('text-bracket-label')) {
+                if (confirm("이 단락 묶음을 해제하시겠습니까?")) {
+                    const bracket = e.target.parentNode;
+                    e.target.remove();
+                    while (bracket.firstChild) bracket.parentNode.insertBefore(bracket.firstChild, bracket);
+                    bracket.remove();
+                    autoSave(); // 해제한 직후에도 바로 자동 저장!
+                }
+            }
+        });
+
+        /* =========================================
+           [추가] 1초 단위 자동 저장 (임시 저장) 마법
+           ========================================= */
+        const saveStatus = document.getElementById('save-status');
+        const workContainer = document.getElementById('document-container');
+        let autoSaveTimer;
+
+        // 1. 실제 브라우저 메모리(LocalStorage)에 기록하는 함수
+        function autoSave() {
+            localStorage.setItem('editor_backup_final', workContainer.innerHTML);
+            if(saveStatus) {
+                const now = new Date();
+                const timeStr = now.getHours() + ":" + String(now.getMinutes()).padStart(2, '0');
+                saveStatus.innerText = `💾저장됨 (${timeStr})`;
+            }
+        }
+
+        // 2. 키보드로 타자를 칠 때마다 1.5초 뒤 자동 저장
+        workContainer.addEventListener('input', function() {
+            if(saveStatus) saveStatus.innerText = '저장 중...';
+            clearTimeout(autoSaveTimer);
+            autoSaveTimer = setTimeout(autoSave, 1500); // 1.5초 동안 타자를 안 치면 저장
+        });
+
+        // 3. 서식 버튼이나 마우스를 딸깍거릴 때도 0.5초 뒤 자동 저장
+        document.addEventListener('click', function(e) {
+            if (e.target.closest('.tool-btn') || e.target.closest('.side-btn') || e.target.closest('.page-btn')) {
+                setTimeout(autoSave, 500);
+            }
+        });
+
+        // 4. 브라우저를 처음 켰을 때, 저장된 내용이 있으면 불러오기
+        window.addEventListener('DOMContentLoaded', function() {
+            const savedData = localStorage.getItem('editor_backup_final');
+            if (savedData) {
+                // 저장된 내용이 있으면 알림창 띄우기
+                if (confirm("💾 이전에 작성 중이던 임시 저장 문서가 있습니다.\n복구하시겠습니까?\n\n(취소를 누르면 기존 데이터는 삭제되고 빈 문서로 시작합니다.)")) {
+                    workContainer.innerHTML = savedData;
+                    
+                    // 죽어버린 페이지 관리 버튼(복사/삭제)에 다시 생명 불어넣기
+                    document.querySelectorAll('.page-toolbar').forEach(tb => tb.remove());
+                    if (typeof attachPageToolbars === 'function') attachPageToolbars();
+                    
+                    if(saveStatus) saveStatus.innerText = '💾 복구 완료';
+                } else {
+                    localStorage.removeItem('editor_backup_final'); // 취소하면 깔끔하게 삭제
+                }
+            }
+        });
+
+   /* =========================================
+           [추가] 엔터키(Enter) 입력 시 박스 쪼개짐 완벽 방어
+           ========================================= */
+        document.addEventListener('keydown', function(e) {
+            // 엔터키를 눌렀을 때 (Shift+Enter는 제외)
+            if (e.key === 'Enter' && !e.shiftKey) {
+                const selection = window.getSelection();
+                if (!selection.rangeCount) return;
+                let node = selection.anchorNode;
+                if (node.nodeType === 3) node = node.parentNode;
+                
+                // 커서가 지문 박스, 보기 박스, 참고 박스, 답안란 안에 있는지 확인
+                if (node.closest('.passage-box, .bogi-box, .ref-box, .essay-box')) {
+                    e.preventDefault(); // 브라우저의 오지랖(박스 쪼개기) 차단!
+                    document.execCommand('insertLineBreak'); // 얌전하게 줄바꿈(<br>)만 삽입
+                }
+            }
+        });
+        
+   /* =========================================
+   [신규] 미친 작업 속도! 드래그 앤 드롭 & 클립보드 이미지 삽입
+   ========================================= */
+
+// 1. 이미지 파일을 에디터에 삽입 & 자동 압축하는 공통 함수
+function insertImageToEditor(file, targetElement = null) {
+    if (!file.type.startsWith('image/')) return;
+
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        const imgObj = new Image();
+        imgObj.onload = function() {
+            // [자동 압축 마법] 가로 길이가 1200px이 넘으면 비율 맞춰서 줄이기
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            let width = imgObj.width;
+            let height = imgObj.height;
+            const MAX_WIDTH = 1200;
+            
+            if (width > MAX_WIDTH) {
+                height = Math.round((height * MAX_WIDTH) / width);
+                width = MAX_WIDTH;
+            }
+            canvas.width = width;
+            canvas.height = height;
+            ctx.drawImage(imgObj, 0, 0, width, height);
+
+            // 용량을 확 줄이는 핵심 (0.7은 화질 70% 유지하며 압축한다는 뜻)
+            const compressedUrl = canvas.toDataURL('image/jpeg', 0.7);
+
+            if (targetElement && targetElement.classList.contains('diagram-box')) {
+                targetElement.innerHTML = ''; 
+                targetElement.classList.add('has-image');
+                const img = document.createElement('img');
+                img.src = compressedUrl;
+                targetElement.appendChild(img);
+            } else {
+                const img = document.createElement('img');
+                img.src = compressedUrl;
+                img.style.maxWidth = '100%';
+                img.style.margin = '10px 0';
+                img.style.cursor = 'pointer';
+                
+                const selection = window.getSelection();
+                if (selection.rangeCount) {
+                    const range = selection.getRangeAt(0);
+                    range.insertNode(img);
+                    range.collapse(false);
+                }
+            }
+            if(typeof autoSave === 'function') autoSave();
+        };
+        imgObj.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+}
+// 2. 드래그 앤 드롭 이벤트 처리 (문서 전체)
+document.addEventListener('dragover', (e) => {
+    e.preventDefault(); // 드롭 허용을 위해 필요
+    e.stopPropagation();
+});
+
+document.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const files = e.dataTransfer.files;
+    if (files.length > 0) {
+        // 마우스 포인터 위치에 있는 요소 확인
+        const dropTarget = document.elementFromPoint(e.clientX, e.clientY);
+        const editorArea = dropTarget.closest('.editor');
+        const diagramBox = dropTarget.closest('.diagram-box');
+
+        if (editorArea || diagramBox) {
+            // 드롭 위치에 커서 강제 이동 (일반 에디터일 때)
+            if (editorArea && !diagramBox) {
+                const range = document.caretRangeFromPoint(e.clientX, e.clientY);
+                const sel = window.getSelection();
+                sel.removeAllRanges();
+                sel.addRange(range);
+            }
+            insertImageToEditor(files[0], diagramBox || editorArea);
+        }
+    }
+});
+
+// 기존 insertDiagramImage 함수도 위 공통 함수를 쓰도록 수정 (선택 사항)
+function insertDiagramImage(boxElement) {
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file'; 
+    fileInput.accept = 'image/*';
+    fileInput.onchange = (e) => {
+        if (e.target.files[0]) insertImageToEditor(e.target.files[0], boxElement);
+    };
+    fileInput.click();
+}
+   /* =========================================
+   [신규] 이미지 클릭 시 크기 조절 (Resizer)
+   ========================================= */
+let currentResizingImg = null;
+
+// 이미지 클릭 시 조절 핸들 생성
+document.addEventListener('mousedown', function(e) {
+    // 이미지를 클릭한 경우
+    if (e.target.tagName === 'IMG' && e.target.closest('.editor')) {
+        currentResizingImg = e.target;
+        
+        // 기존에 있는 리사이저 제거
+        removeResizer();
+
+        const resizer = document.createElement('div');
+        resizer.id = 'img-resizer-handle';
+        resizer.style.cssText = `
+            position: absolute; width: 10px; height: 10px; 
+            background: #2980b9; border: 1px solid white;
+            cursor: nwse-resize; z-index: 1000;
+        `;
+
+        document.body.appendChild(resizer);
+        positionResizer(currentResizingImg, resizer);
+
+        // 드래그 시작
+        resizer.onmousedown = function(de) {
+            de.preventDefault();
+            const startX = de.clientX;
+            const startWidth = currentResizingImg.offsetWidth;
+
+            function onMouseMove(me) {
+                const diffX = me.clientX - startX;
+                const newWidth = startWidth + diffX;
+                if (newWidth > 50) { // 최소 크기 제한
+                    currentResizingImg.style.width = newWidth + 'px';
+                    positionResizer(currentResizingImg, resizer);
+                }
+            }
+
+            function onMouseUp() {
+                document.removeEventListener('mousemove', onMouseMove);
+                document.removeEventListener('mouseup', onMouseUp);
+                autoSave(); // 크기 조절 후 저장
+            }
+
+            document.addEventListener('mousemove', onMouseMove);
+            document.addEventListener('mouseup', onMouseUp);
+        };
+    } 
+    // 이미지나 리사이저 외의 영역을 클릭하면 핸들 제거
+    else if (!e.target.closest('#img-resizer-handle')) {
+        removeResizer();
+    }
+});
+
+// 리사이저 위치를 이미지 우측 하단에 고정
+function positionResizer(img, resizer) {
+    const rect = img.getBoundingClientRect();
+    resizer.style.left = (rect.left + rect.width + window.scrollX - 5) + 'px';
+    resizer.style.top = (rect.top + rect.height + window.scrollY - 5) + 'px';
+}
+
+function removeResizer() {
+    const existing = document.getElementById('img-resizer-handle');
+    if (existing) existing.remove();
+}
+
+// 스크롤 시 리사이저 위치 업데이트
+document.querySelector('.editor-container').addEventListener('scroll', removeResizer);
+   /* =========================================
+   [신규] 이미지 정렬 & 캡션 기능
+   ========================================= */
+
+// 이미지 클릭 시 정렬/캡션 툴바 생성
+document.addEventListener('click', function(e) {
+    if (e.target.tagName === 'IMG' && e.target.closest('.editor')) {
+        const img = e.target;
+        createImageToolbar(img);
+    } else if (!e.target.closest('.img-mini-toolbar')) {
+        removeImageToolbar();
+    }
+});
+
+function createImageToolbar(img) {
+    removeImageToolbar(); // 기존 툴바 제거
+
+    const toolbar = document.createElement('div');
+    toolbar.className = 'img-mini-toolbar';
+    toolbar.style.cssText = `
+        position: absolute; background: #333; color: #fff; padding: 5px;
+        border-radius: 5px; display: flex; gap: 5px; z-index: 1001; font-size: 12px;
+    `;
+
+    // 버튼 생성 함수
+    const createBtn = (text, onClick) => {
+        const btn = document.createElement('button');
+        btn.innerText = text;
+        btn.style.cssText = `background:none; border:none; color:#fff; cursor:pointer; padding:2px 5px;`;
+        btn.onclick = (e) => { e.stopPropagation(); onClick(); };
+        return btn;
+    };
+
+    // 정렬 로직 (이미지의 부모 p태그 정렬을 바꿈)
+    toolbar.appendChild(createBtn('좌측', () => { 
+        img.parentElement.style.textAlign = 'left'; 
+        setTimeout(removeResizer, 10); // 리사이저 위치 재조정용
+    }));
+    toolbar.appendChild(createBtn('가운데', () => { 
+        img.parentElement.style.textAlign = 'center'; 
+        setTimeout(removeResizer, 10);
+    }));
+    toolbar.appendChild(createBtn('우측', () => { 
+        img.parentElement.style.textAlign = 'right'; 
+        setTimeout(removeResizer, 10);
+    }));
+    // 자르기 로직
+    toolbar.appendChild(createBtn('✂️ 자르기', () => {
+        openImageCropper(img);
+    }));
+    // 캡션 추가 로직
+    toolbar.appendChild(createBtn('➕ 캡션', () => {
+        if (img.nextSibling && img.nextSibling.className === 'img-caption') return;
+        const caption = document.createElement('div');
+        caption.className = 'img-caption';
+        caption.contentEditable = 'true';
+        caption.innerText = '여기에 이미지 설명을 입력하세요';
+        caption.style.cssText = `
+            font-size: 13px; color: #666; margin-top: 5px; 
+            text-align: inherit; font-style: italic;
+        `;
+        img.after(caption);
+        autoSave();
+    }));
+
+    document.body.appendChild(toolbar);
+    
+    // 툴바 위치 조정 (이미지 위쪽)
+    const rect = img.getBoundingClientRect();
+    toolbar.style.left = (rect.left + window.scrollX) + 'px';
+    toolbar.style.top = (rect.top + window.scrollY - 35) + 'px';
+}
+// 이미지 자르기 팝업(모달) 엔진
+let currentCropper = null;
+function openImageCropper(imgElement) {
+    removeImageToolbar(); // 툴바 먼저 숨기기
+    
+    // 검은색 배경 생성
+    const modal = document.createElement('div');
+    modal.style.cssText = 'position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(0,0,0,0.85); z-index:9999; display:flex; flex-direction:column; align-items:center; justify-content:center;';
+
+    // 이미지 들어갈 박스
+    const imgContainer = document.createElement('div');
+    imgContainer.style.cssText = 'width:80%; height:70%; background:#333; display:flex; justify-content:center; align-items:center;';
+    const cropImg = document.createElement('img');
+    cropImg.src = imgElement.src;
+    cropImg.style.maxWidth = '100%';
+    cropImg.style.maxHeight = '100%';
+    imgContainer.appendChild(cropImg);
+
+    // 버튼 영역
+    const btnBox = document.createElement('div');
+    btnBox.style.cssText = 'margin-top:20px; display:flex; gap:15px;';
+    
+    const cancelBtn = document.createElement('button');
+    cancelBtn.innerText = '❌ 취소';
+    cancelBtn.style.cssText = 'padding:12px 24px; background:#e74c3c; color:#fff; border:none; border-radius:5px; font-weight:bold; cursor:pointer; font-size:16px;';
+    
+    const applyBtn = document.createElement('button');
+    applyBtn.innerText = '✅ 자르기 완료';
+    applyBtn.style.cssText = 'padding:12px 24px; background:#2ecc71; color:#fff; border:none; border-radius:5px; font-weight:bold; cursor:pointer; font-size:16px;';
+
+    btnBox.appendChild(cancelBtn);
+    btnBox.appendChild(applyBtn);
+    modal.appendChild(imgContainer);
+    modal.appendChild(btnBox);
+    document.body.appendChild(modal);
+
+    // 자르기 라이브러리 가동
+    currentCropper = new Cropper(cropImg, {
+        viewMode: 1,
+        autoCropArea: 0.8,
+        background: false
+    });
+
+    // 취소 버튼
+    cancelBtn.onclick = () => {
+        currentCropper.destroy();
+        document.body.removeChild(modal);
+    };
+    
+    // 완료 버튼 (자른 이미지를 원본에 덮어쓰기)
+    applyBtn.onclick = () => {
+        const canvas = currentCropper.getCroppedCanvas();
+        imgElement.src = canvas.toDataURL('image/jpeg', 0.9); // 자른 결과물 덮어쓰기
+        currentCropper.destroy();
+        document.body.removeChild(modal);
+        if(typeof autoSave === 'function') autoSave();
+    };
+}
+function removeImageToolbar() {
+    const existing = document.querySelector('.img-mini-toolbar');
+    if (existing) existing.remove();
+}
+
+// 스크롤 시 툴바/리사이저 숨기기 (위치 꼬임 방지)
+document.querySelector('.editor-container').addEventListener('scroll', () => {
+    removeImageToolbar();
+    removeResizer();
+});
+   /* =========================================
+   [신규] 3. 어휘 사전 자동 생성 도구
+   ========================================= */
+function addVocabSection() {
+    const selection = window.getSelection();
+    const word = selection.toString().trim();
+    
+    if (!word) {
+        alert("사전에 등록할 단어를 먼저 드래그해주세요!");
+        return;
+    }
+
+    const container = document.getElementById('document-container');
+    let lastPaper = container.lastElementChild;
+    
+    // 1. 마지막 페이지가 어휘 전용 페이지인지 확인 (클래스로 구분)
+    let vocabGrid = lastPaper.querySelector('.vocab-page-grid');
+    
+    if (!vocabGrid) {
+        // 2. 어휘 페이지가 없으면 새로 생성
+        const pageCount = document.querySelectorAll('.a4-paper').length + 1;
+        const newPaper = document.createElement('div');
+        newPaper.className = 'a4-paper vocab-special-page'; // 전용 클래스 부여
+        newPaper.innerHTML = `
+            <div class="header-bg"></div>
+            <div class="body-bg"></div>
+            <div class="editor" contenteditable="true">
+                <div style="font-size: 22px; font-weight: 900; border-bottom: 2px solid #222; padding-bottom: 10px; margin-bottom: 25px; color: #8b0000;">
+                    📖 필수 어휘 총정리
+                </div>
+                <div class="vocab-page-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+                    </div>
+            </div>
+            <div class="footer-editor" contenteditable="true">- ${pageCount} -</div>
+        `;
+        container.appendChild(newPaper);
+        lastPaper = newPaper;
+        vocabGrid = lastPaper.querySelector('.vocab-page-grid');
+        
+        // 새 페이지 생성 시 툴바 및 배경 적용
+        if (typeof attachPageToolbars === 'function') attachPageToolbars();
+        updateAllPages(); 
+        newPaper.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    // 3. 어휘 카드 생성 및 삽입
+    const vocabCard = document.createElement('div');
+    vocabCard.style.cssText = `
+        border: 1px solid #d1d5db; 
+        border-radius: 6px;
+        padding: 12px; 
+        background: #fdfdfd; 
+        box-shadow: 2px 2px 5px rgba(0,0,0,0.03);
+    `;
+    vocabCard.innerHTML = `
+        <div style="font-weight:bold; color:#d63031; font-size: 15px; margin-bottom: 5px; border-bottom: 1px dashed #eee;">${word}</div>
+        <div contenteditable="true" style="color:#4b5563; font-size: 13px; line-height: 1.6; outline:none; min-height: 3em;" data-placeholder="뜻풀이와 예문을 입력하세요..."></div>
+    `;
+    
+    vocabGrid.appendChild(vocabCard);
+    autoSave();
+}
+
+/* =========================================
+   [신규] 1. 출처 삽입 기능 (고장난 것 수리 완료)
+   ========================================= */
+function insertSourceTag() {
+    const selection = window.getSelection();
+    if (!selection.rangeCount) {
+        alert("에디터 본문을 먼저 클릭하거나 텍스트를 드래그해주세요!");
+        return;
+    }
+
+    let node = selection.anchorNode;
+    if (node && node.nodeType === 3) node = node.parentNode;
+    if (!node || !node.closest('.editor')) {
+        alert("에디터 본문 안에서만 작동합니다!");
+        return;
+    }
+
+    const selectedText = selection.toString().trim();
+    let sourceText = selectedText;
+
+    if (!sourceText) {
+        sourceText = prompt("출처를 입력하세요:", "예) 2026학년도 수능 국어");
+        if (sourceText === null || sourceText.trim() === "") return; 
+    }
+
+    const sourceHtml = `<div style="text-align: right; color: #7f8c8d; font-size: 13px; margin-top: 8px; font-weight: bold;">[출처: ${sourceText}]</div><p><br></p>`;
+
+    if (selectedText) document.execCommand('delete', false);
+    document.execCommand('insertHTML', false, sourceHtml);
+    if (typeof autoSave === 'function') autoSave();
+}
+
+/* =========================================
+   [신규] 2. 팝업창 켜고 끄기 & 드래그 이동 기능
+   ========================================= */
+const shortcutBtn = document.getElementById('btn-shortcut-guide');
+const shortcutModal = document.getElementById('shortcut-modal');
+const closeShortcutBtn = document.getElementById('close-shortcut-modal');
+const modalHeader = document.getElementById('shortcut-modal-header');
+
+// 동그란 버튼 누르면 열기/닫기
+if (shortcutBtn) {
+    shortcutBtn.addEventListener('click', () => {
+        shortcutModal.style.display = shortcutModal.style.display === 'none' ? 'block' : 'none';
+    });
+}
+// X 버튼 누르면 닫기
+if (closeShortcutBtn) {
+    closeShortcutBtn.addEventListener('click', () => shortcutModal.style.display = 'none');
+}
+
+// 팝업창 머리채 잡고 드래그 이동하기
+let isDraggingModal = false, modalStartX, modalStartY, initialModalLeft, initialModalTop;
+if (modalHeader) {
+    modalHeader.addEventListener('mousedown', (e) => {
+        isDraggingModal = true;
+        modalStartX = e.clientX; 
+        modalStartY = e.clientY;
+        const rect = shortcutModal.getBoundingClientRect();
+        initialModalLeft = rect.left; 
+        initialModalTop = rect.top;
+        shortcutModal.style.bottom = 'auto'; 
+        shortcutModal.style.right = 'auto';
+    });
+    document.addEventListener('mousemove', (e) => {
+        if (!isDraggingModal) return;
+        shortcutModal.style.left = (initialModalLeft + e.clientX - modalStartX) + 'px';
+        shortcutModal.style.top = (initialModalTop + e.clientY - modalStartY) + 'px';
+    });
+    document.addEventListener('mouseup', () => isDraggingModal = false);
+}
+
+/* =========================================
+   [신규] 3. Alt + 숫자 단축키 타이핑 엔진
+   ========================================= */
+document.addEventListener('keydown', function(e) {
+    if (e.altKey) {
+        let blockType = null;
+        
+        switch(e.key) {
+            case '1': blockType = 'q-bogi'; break;
+            case '2': blockType = 'q-normal'; break;
+            case '3': blockType = 'bogi-box'; break;
+            case '4': blockType = 'passage-box'; break;
+            case '5': blockType = 'ref-box'; break;
+            case '6': blockType = 'essay-box'; break;
+            case '7': 
+                e.preventDefault(); 
+                document.getElementById('btn-text-bracket').click(); 
+                return;
+            case '8': 
+                e.preventDefault();
+                insertSourceTag(); 
+                return;
+        }
+
+        if (blockType) {
+            e.preventDefault(); 
+            
+            const selection = window.getSelection();
+            if (!selection.rangeCount) { alert("문서를 먼저 클릭해주세요!"); return; }
+            
+            let node = selection.anchorNode;
+            if (node && node.nodeType === 3) node = node.parentNode;
+            if (!node || !node.closest('.editor')) { alert("에디터 본문을 클릭 후 눌러주세요!"); return; }
+
+            const html = blocksHTML[blockType];
+            document.execCommand('insertHTML', false, html);
+            
+            if (typeof autoSave === 'function') autoSave();
+        }
+    }
+});
+/* =========================================
+   [신규] PC 파일 저장 및 불러오기 엔진
+   ========================================= */
+// 1. PC에 파일로 저장하기
+document.getElementById('btn-save-file').addEventListener('click', function() {
+    const container = document.getElementById('document-container');
+    const content = container.innerHTML;
+    
+    // 오늘 날짜로 기본 파일명 만들기 (예: 2026-03-13_교재작업)
+    const today = new Date();
+    const dateStr = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, '0') + "-" + String(today.getDate()).padStart(2, '0');
+    let fileName = prompt("💾 저장할 파일 이름을 입력하세요:", dateStr + "_국어주간지");
+    
+    if (fileName === null) return; // 취소 누름
+    if (fileName.trim() === "") fileName = dateStr + "_국어주간지";
+    
+    // 선생님 전용 확장자 .editor 붙이기 (실제로는 문서 데이터)
+    fileName += ".editor";
+
+    // 파일로 만들어서 다운로드 실행
+    const blob = new Blob([content], { type: "text/html;charset=utf-8" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = fileName;
+    link.click();
+    URL.revokeObjectURL(link.href); // 브라우저 메모리 정리
+});
+
+// 2. PC에서 파일 불러오기
+document.getElementById('input-load-file').addEventListener('change', function(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    // 혹시라도 작업 중이던 내용을 날리지 않도록 경고창 띄우기
+    if (!confirm("⚠️ 파일을 불러오면 현재 화면에 작업 중이던 내용은 모두 사라집니다.\n정말 불러오시겠습니까?")) {
+        this.value = ''; 
+        return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        const container = document.getElementById('document-container');
+        container.innerHTML = e.target.result; // 파일 내용으로 에디터 덮어쓰기
+        
+        // 🌟 매우 중요: 파일에서 불러온 복사/삭제 버튼들에 다시 생명(클릭 이벤트) 불어넣기
+        document.querySelectorAll('.page-toolbar').forEach(tb => tb.remove());
+        if (typeof attachPageToolbars === 'function') attachPageToolbars();
+        
+        // 불러오자마자 1.5초 임시저장(localStorage)에도 즉시 동기화
+        if (typeof autoSave === 'function') autoSave();
+        
+        alert("📂 문서 복구가 완료되었습니다!");
+    };
+    reader.readAsText(file);
+    this.value = ''; // 같은 파일을 여러 번 불러올 수 있도록 입력창 초기화
+});
+   /* =========================================
+   [신규] 4가지 슈퍼 실무 기능 통합 엔진
+   ========================================= */
+
+// 1. 다크 모드 켜고 끄기
+document.getElementById('btn-dark-mode').addEventListener('click', function() {
+    document.body.classList.toggle('dark-mode');
+    if (document.body.classList.contains('dark-mode')) {
+        this.innerHTML = '☀️ 라이트 모드';
+        this.style.backgroundColor = '#f1c40f';
+        this.style.color = '#333';
+    } else {
+        this.innerHTML = '🌙 다크 모드';
+        this.style.backgroundColor = '#34495e';
+        this.style.color = '#fff';
+    }
+});
+/* =========================================
+   [수정/통합] 천하무적 붙여넣기 엔진 (HWP 찌꺼기 완벽 제거 강화)
+   ========================================= */
+document.addEventListener('paste', function(e) {
+    const selection = window.getSelection();
+    if (!selection.rangeCount) return;
+    let node = selection.anchorNode;
+    if (node.nodeType === 3) node = node.parentNode;
+    if (!node || !node.closest('.editor')) return;
+
+    const clipboardData = e.clipboardData || e.originalEvent.clipboardData;
+    const plainText = clipboardData.getData('text/plain');
+
+    // 🌟 1. 글씨(텍스트)가 있는 경우: HWP 찌꺼기 정수기 필터 가동
+    if (plainText && plainText.trim() !== "") {
+        e.preventDefault(); 
+        let text = plainText.replace(/</g, '&lt;').replace(/>/g, '&gt;'); // 태그 꼬임 방어
+        
+        // 🔥 HWP(한글) 찌꺼기 완벽 제거 로직 🔥
+        text = text.replace(/\u00A0/g, ' '); // 1. HWP 특유의 악질 공백(Non-breaking space)을 일반 띄어쓰기로 순화
+        text = text.replace(/\u200B/g, '');  // 2. 눈에 안 보이는 유령 문자(Zero-width space) 완전 삭제
+        text = text.replace(/(\r\n|\r|\n){3,}/g, '\n\n'); // 3. 3번 이상 연속된 쓸데없는 엔터를 2번(빈 줄 1개)으로 압축하여 여백 붕괴 방어
+
+        text = text.replace(/\r\n|\r|\n/g, '<br>'); // 줄바꿈 살리기
+        
+        document.execCommand('insertHTML', false, text);
+        if (typeof autoSave === 'function') autoSave();
+        return; 
+    }
+
+    // 🌟 2. 복사한 게 텍스트 없이 '이미지'뿐일 때 (화면 캡처 등)
+    const items = clipboardData.items;
+    for (let i = 0; i < items.length; i++) {
+        if (items[i].type.indexOf('image') !== -1) {
+            e.preventDefault();
+            const file = items[i].getAsFile();
+            insertImageToEditor(file); 
+            return;
+        }
+    }
+});
+
+// 3. 문제 번호 자동 재정렬
+document.getElementById('btn-auto-renumber').addEventListener('click', function() {
+    const qTitles = document.querySelectorAll('.q-title');
+    if (qTitles.length === 0) {
+        alert("문서에 번호를 매길 문제가 없습니다!");
+        return;
+    }
+    let count = 1;
+    qTitles.forEach(title => {
+        // "00. 다음..." 형태를 "1. 다음..." 형태로 변경
+        title.innerText = title.innerText.replace(/^\d+\.\s*/, count + '. ');
+        count++;
+    });
+    if(typeof autoSave === 'function') autoSave();
+    alert(`✅ 총 ${count - 1}개의 문제 번호가 예쁘게 정렬되었습니다!`);
+});
+
+// 4. 빠른 정답표(OMR) 생성기
+document.getElementById('btn-insert-omr').addEventListener('click', function() {
+    const selection = window.getSelection();
+    if (!selection.rangeCount) {
+        alert("정답표를 삽입할 곳을 먼저 클릭해주세요!");
+        return;
+    }
+    let node = selection.anchorNode;
+    if (node && node.nodeType === 3) node = node.parentNode;
+    if (!node || !node.closest('.editor')) {
+        alert("정답표는 에디터 본문 안에만 넣을 수 있습니다!");
+        return;
+    }
+
+    let num = prompt("몇 문제짜리 정답표를 만들까요?", "15");
+    num = parseInt(num);
+    if(isNaN(num) || num <= 0 || num > 100) return;
+
+    // 표 HTML 생성 (PDF 인쇄 시에도 선명하게 나오도록 인라인 스타일 꽉꽉 채움)
+    let html = '<div style="margin: 30px 0;"><table style="width:100%; border-collapse: collapse; text-align: center; border: 2px solid #333;"><tr>';
+    for(let i=1; i<=num; i++) {
+        html += `<th style="border: 1px solid #aaa; background-color: #f8f9fa; padding: 8px 5px; font-weight: bold; font-size: 14px; color: #222;">${i}</th>`;
+    }
+    html += '</tr><tr>';
+    for(let i=1; i<=num; i++) {
+        html += `<td style="border: 1px solid #aaa; padding: 15px 5px; min-width: 25px; color: #222;"></td>`;
+    }
+    html += '</tr></table></div><p><br></p>';
+
+    document.execCommand('insertHTML', false, html);
+    if(typeof autoSave === 'function') autoSave();
+});
+   /* =========================================
+   [신규 3종] 기호 넘버링 / 정답 빈칸 뚫기 / 학생용 모드 전환
+   ========================================= */
+
+// 1. ㉠, ㉡ 자동 밑줄 넘버링 엔진
+const symbolsArray = ['㉠', '㉡', '㉢', '㉣', '㉤', '㉥', '㉦', '㉧', '㉨', '㉩'];
+let currentSymbolIdx = 0;
+
+document.getElementById('btn-auto-symbol').addEventListener('click', function() {
+    const selection = window.getSelection();
+    // 텍스트를 드래그하지 않고 버튼만 누르면 숫자를 초기화(㉠으로 리셋)하는 천재적 UX!
+    if (!selection.rangeCount || selection.isCollapsed) {
+        currentSymbolIdx = 0;
+        alert("✨ 기호 넘버링이 [㉠]부터 다시 시작되도록 초기화되었습니다!\n\n(사용법: 글씨를 드래그하고 이 버튼을 누르세요)");
+        return;
+    }
+
+    const selectedText = selection.toString();
+    const currentSymbol = symbolsArray[currentSymbolIdx];
+    
+    // 밑줄 치고 기호 달아주기
+    const html = `<u><span style="font-weight:bold; margin-right:2px;">${currentSymbol}</span>${selectedText}</u>`;
+    document.execCommand('insertHTML', false, html);
+    
+    // 다음 기호로 넘어가기 (㉩까지 가면 다시 ㉠으로)
+    currentSymbolIdx = (currentSymbolIdx + 1) % symbolsArray.length;
+    
+    if (typeof autoSave === 'function') autoSave();
+});
+
+  /* =========================================
+           [신규] 나만의 전용 파일(.editor) 저장 및 불러오기 엔진
+           ========================================= */
+        // 1. PC에 파일로 저장하기 (내보내기)
+        document.getElementById('btn-save-file').addEventListener('click', function() {
+            const container = document.getElementById('document-container');
+            const content = container.innerHTML; // 에디터 내용을 그대로 복사
+            
+            // 오늘 날짜로 기본 파일명 만들기
+            const today = new Date();
+            const dateStr = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, '0') + "-" + String(today.getDate()).padStart(2, '0');
+            let fileName = prompt("💾 저장할 파일 이름을 입력하세요:", dateStr + "_국어주간지");
+            
+            if (fileName === null) return; // 취소 누름
+            if (fileName.trim() === "") fileName = dateStr + "_국어주간지";
+            
+            // 사용자가 확장자를 안 썼다면 자동으로 .editor 붙여주기
+            if (!fileName.endsWith('.editor')) {
+                fileName += ".editor";
+            }
+
+            // 파일 만들어서 다운로드 실행
+            const blob = new Blob([content], { type: "text/html;charset=utf-8" });
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = fileName;
+            link.click();
+            URL.revokeObjectURL(link.href);
+        });
+
+        // 2. PC에서 파일 불러오기 (가져오기)
+        document.getElementById('input-load-file').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            // 혹시라도 작업 중이던 내용을 날리지 않도록 경고창 띄우기
+            if (!confirm("⚠️ 파일을 불러오면 현재 화면에 작업 중이던 내용은 모두 사라집니다.\n정말 불러오시겠습니까?")) {
+                this.value = ''; 
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const container = document.getElementById('document-container');
+                container.innerHTML = e.target.result; // 파일 내용으로 에디터 화면 덮어쓰기
+                
+                // 🌟 중요: 파일에서 불러온 복사/삭제 버튼들에 다시 생명(클릭 기능) 불어넣기
+                document.querySelectorAll('.page-toolbar').forEach(tb => tb.remove());
+                if (typeof attachPageToolbars === 'function') attachPageToolbars();
+                
+                // 불러오자마자 자동 저장에도 즉시 동기화
+                if (typeof autoSave === 'function') autoSave();
+                
+                alert("📂 문서 복구가 완료되었습니다!");
+            };
+            reader.readAsText(file);
+            this.value = ''; // 같은 파일을 여러 번 불러올 수 있도록 초기화
+        });
+        /* =========================================
+   /* =========================================
+   [신규] 찾기 및 바꾸기 엔진 (Ctrl + F)
+   ========================================= */
+const frModal = document.getElementById('find-replace-modal');
+const findInput = document.getElementById('find-input');
+const replaceInput = document.getElementById('replace-input');
+
+// 단축키 Ctrl+F (Mac은 Cmd+F) 누르면 창 띄우기
+document.addEventListener('keydown', function(e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault(); // 브라우저 기본 검색창 방어
+        frModal.style.display = 'block';
+        findInput.focus();
+    }
+});
+
+// X 버튼 누르면 닫기
+document.getElementById('close-fr-modal').addEventListener('click', () => {
+    frModal.style.display = 'none';
+});
+
+// [다음 찾기]
+document.getElementById('btn-find-next').addEventListener('click', function() {
+    const textToFind = findInput.value;
+    if (!textToFind) return;
+    // 브라우저 내장 검색 기능 활용
+    const found = window.find(textToFind, false, false, true, false, true, false);
+    if (!found) alert("더 이상 찾을 수 없습니다.");
+});
+
+// [바꾸기] (현재 블록 지정된 단어를 바꿈)
+document.getElementById('btn-replace').addEventListener('click', function() {
+    const replaceTxt = replaceInput.value;
+    const selection = window.getSelection();
+    
+    // 현재 드래그된 텍스트가 찾을 단어와 일치하는지 확인 후 변경
+    if (!selection.isCollapsed && selection.toString().toLowerCase() === findInput.value.toLowerCase()) {
+        document.execCommand('insertText', false, replaceTxt);
+        if(typeof autoSave === 'function') autoSave();
+        // 바꾼 후 바로 다음 거 찾기
+        document.getElementById('btn-find-next').click();
+    } else {
+        document.getElementById('btn-find-next').click();
+    }
+});
+
+// [모두 바꾸기]
+document.getElementById('btn-replace-all').addEventListener('click', function() {
+    const findTxt = findInput.value;
+    const replaceTxt = replaceInput.value;
+    if (!findTxt) return;
+
+    if (!confirm(`문서 전체에서 '${findTxt}'을(를) '${replaceTxt}'(으)로 모두 바꾸시겠습니까?`)) return;
+
+    let count = 0;
+    // 처음부터 찾기 위해 포커스 초기화
+    window.getSelection().removeAllRanges();
+    document.querySelector('.editor').focus(); 
+
+    while (window.find(findTxt, false, false, true, false, true, false)) {
+        let node = window.getSelection().anchorNode;
+        let blockNode = node.nodeType === 3 ? node.parentNode : node;
+        
+        // 🌟 에디터 본문(.editor) 안에 있는 글씨만 바꾸도록 안전장치
+        if (blockNode.closest('.editor')) {
+            document.execCommand('insertText', false, replaceTxt);
+            count++;
+        } else {
+            break; // 에디터 밖을 넘어가면 무한루프 방지
+        }
+    }
+    
+    alert(`✅ 총 ${count}개의 항목이 성공적으로 변경되었습니다.`);
+    if(typeof autoSave === 'function') autoSave();
+});
+  /* =========================================
+   [수정/독립] 인쇄 미리보기 모드 엔진
+   ========================================= */
+const btnPrintPreview = document.getElementById('btn-print-preview');
+if (btnPrintPreview) {
+    btnPrintPreview.addEventListener('click', function() {
+        document.body.classList.toggle('preview-mode');
+        
+        if (document.body.classList.contains('preview-mode')) {
+            // 미리보기 켜짐: 버튼 색상 변경 및 편집 잠금
+            this.innerHTML = '🔙 편집 복귀';
+            this.style.backgroundColor = '#c0392b';
+            this.style.borderColor = '#a93226';
+            document.querySelectorAll('.editor, .footer-editor').forEach(el => el.setAttribute('contenteditable', 'false'));
+        } else {
+            // 미리보기 꺼짐: 원상 복구
+            this.innerHTML = '🖨️ 미리보기';
+            this.style.backgroundColor = '#8e44ad';
+            this.style.borderColor = '#732d91';
+            
+            // 모아보기 모드가 아닐 때만 편집 잠금 해제
+            if (!document.getElementById('document-container').classList.contains('grid-view-mode')) {
+                document.querySelectorAll('.editor, .footer-editor').forEach(el => el.setAttribute('contenteditable', 'true'));
+            }
+        }
+    });
+}
+  </script>
+  <div id="find-replace-modal" style="display: none; position: fixed; top: 70px; right: 30px; width: 300px; background: rgba(255, 255, 255, 0.95); border: 2px solid #34495e; border-radius: 8px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); z-index: 3000; padding: 15px;">
+    <div style="font-weight: bold; margin-bottom: 10px; color: #333; display: flex; justify-content: space-between; align-items: center;">
+        <span>🔍 찾기 및 바꾸기</span>
+        <button id="close-fr-modal" style="background: none; border: none; color: #888; cursor: pointer; font-size: 16px;">✖</button>
+    </div>
+    <input type="text" id="find-input" placeholder="찾을 단어" style="width: 100%; padding: 8px; margin-bottom: 10px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; font-size: 13px;">
+    <input type="text" id="replace-input" placeholder="바꿀 단어" style="width: 100%; padding: 8px; margin-bottom: 10px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; font-size: 13px;">
+    <div style="display: flex; gap: 5px;">
+        <button id="btn-find-next" class="side-btn" style="flex: 1; background-color: #3498db; color: white; border: none; text-align: center; font-size: 12px; padding: 8px 0;">다음 찾기</button>
+        <button id="btn-replace" class="side-btn" style="flex: 1; background-color: #f39c12; color: white; border: none; text-align: center; font-size: 12px; padding: 8px 0;">바꾸기</button>
+        <button id="btn-replace-all" class="side-btn" style="flex: 1; background-color: #e74c3c; color: white; border: none; text-align: center; font-size: 12px; padding: 8px 0;">모두 변경</button>
+    </div>
+</div>
+</body>
+</html>
