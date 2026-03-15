@@ -952,13 +952,40 @@ body.dark-mode .footer-editor { background-color: transparent !important; color:
             const originalContainerGap = container.style.gap;
             const originalContainerPadding = container.style.padding;
             const wasDarkMode = document.body.classList.contains('dark-mode');
+            const wasGridView = container.classList.contains('grid-view-mode');
+            const wasPreviewMode = document.body.classList.contains('preview-mode');
+            const gridBtn = document.getElementById('btn-grid-view');
+            const previewBtn = document.getElementById('btn-print-preview');
 
             try {
                 hiddenElements.forEach(el => el.style.display = 'none');
 
+                // 캡처 시 zoom/transform 영향을 막기 위해 화면 모드를 표준 편집 상태로 맞춘다.
+                if (wasGridView) {
+                    container.classList.remove('grid-view-mode');
+                    if (gridBtn) {
+                        gridBtn.innerHTML = '🔍 모아보기';
+                        gridBtn.style.backgroundColor = '#f39c12';
+                    }
+                }
+                if (wasPreviewMode) {
+                    document.body.classList.remove('preview-mode');
+                    if (previewBtn) {
+                        previewBtn.innerHTML = '🖨️ 미리보기';
+                        previewBtn.style.backgroundColor = '#8e44ad';
+                        previewBtn.style.borderColor = '#732d91';
+                    }
+                }
+
                 if (wasDarkMode) {
                     document.body.classList.remove('dark-mode');
                 }
+
+                // 웹폰트가 완전히 로드된 뒤 캡처해야 글자 겹침/깨짐이 줄어든다.
+                if (document.fonts && document.fonts.ready) {
+                    await document.fonts.ready;
+                }
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
                 container.style.backgroundColor = '#fff';
                 container.style.gap = '0';
@@ -986,8 +1013,8 @@ body.dark-mode .footer-editor { background-color: transparent !important; color:
                     await html2pdf().set({
                         margin: 0,
                         filename: '국어교재_최종본.pdf',
-                        image: { type: 'jpeg', quality: 0.98 },
-                        html2canvas: { scale: 2, useCORS: true, scrollY: 0 },
+                        image: { type: 'png', quality: 1 },
+                        html2canvas: { scale: 3, useCORS: true, scrollY: 0, backgroundColor: '#ffffff' },
                         jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
                         pagebreak: { mode: ['css', 'legacy'], before: '.a4-paper + .a4-paper' }
                     }).from(container).save();
@@ -1000,14 +1027,14 @@ body.dark-mode .footer-editor { background-color: transparent !important; color:
                 for (let i = 0; i < papers.length; i++) {
                     const paper = papers[i];
                     const canvas = await capturePage(paper, {
-                        scale: 2,
+                        scale: 3,
                         useCORS: true,
                         backgroundColor: '#ffffff',
                         scrollX: 0,
                         scrollY: 0
                     });
 
-                    const imgData = canvas.toDataURL('image/jpeg', 0.98);
+                    const imgData = canvas.toDataURL('image/png');
                     const pdfW = 210;
                     const pdfH = 297;
 
@@ -1015,7 +1042,7 @@ body.dark-mode .footer-editor { background-color: transparent !important; color:
                         pdf.addPage();
                     }
 
-                    pdf.addImage(imgData, 'JPEG', 0, 0, pdfW, pdfH, undefined, 'FAST');
+                    pdf.addImage(imgData, 'PNG', 0, 0, pdfW, pdfH, undefined, 'FAST');
                 }
 
                 pdf.save('국어교재_최종본.pdf');
@@ -1035,6 +1062,23 @@ body.dark-mode .footer-editor { background-color: transparent !important; color:
 
                 if (wasDarkMode) {
                     document.body.classList.add('dark-mode');
+                }
+
+                if (wasGridView) {
+                    container.classList.add('grid-view-mode');
+                    if (gridBtn) {
+                        gridBtn.innerHTML = '📝 편집 복귀';
+                        gridBtn.style.backgroundColor = '#27ae60';
+                    }
+                }
+
+                if (wasPreviewMode) {
+                    document.body.classList.add('preview-mode');
+                    if (previewBtn) {
+                        previewBtn.innerHTML = '🔙 편집 복귀';
+                        previewBtn.style.backgroundColor = '#c0392b';
+                        previewBtn.style.borderColor = '#a93226';
+                    }
                 }
 
                 hiddenElements.forEach(el => el.style.display = '');
