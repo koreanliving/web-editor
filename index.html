@@ -346,13 +346,18 @@
                 padding: 0 !important;
                 width: 210mm !important; 
                 height: 297mm !important; 
-                page-break-after: always; /* 페이지 넘김 강제 */
+                display: block !important;
+                overflow: hidden !important;
+                break-inside: avoid-page;
                 page-break-inside: avoid; /* 박스 중간에 안 잘리게 방어 */
                 border: none !important;
                 background-image: none !important; /* 🌟 추가: 무거운 모눈종이 배경을 인쇄에서 제외! */
             
             }
-            .a4-paper:last-child { page-break-after: auto; }
+            .a4-paper + .a4-paper {
+                break-before: page;
+                page-break-before: always;
+            }
             
             /* 6. 다크모드 켜놓고 실수로 인쇄해도, 인쇄물은 정상적으로 하얗게 나오게 방어! */
             body.dark-mode .a4-paper, body.dark-mode .editor, body.dark-mode .footer-editor {
@@ -922,67 +927,99 @@ body.dark-mode .footer-editor { background-color: transparent !important; color:
         });
 
        /* =========================================
-           [최종수정] 서버급 초고화질 PDF 자동 변환 엔진 (페이지 분리 완벽 적용)
+           [수정] 페이지 단위 고정 캡처 PDF 엔진 (쪽번호 밀림/빈 페이지 방지)
            ========================================= */
-        document.getElementById('export-pdf-btn').addEventListener('click', function() {
+        document.getElementById('export-pdf-btn').addEventListener('click', async function() {
             const btn = this;
             const originalText = btn.innerHTML;
             btn.innerHTML = '⏳ PDF 굽는 중...';
             btn.disabled = true;
 
             const container = document.getElementById('document-container');
-            const papers = document.querySelectorAll('.a4-paper');
+            const papers = Array.from(document.querySelectorAll('.a4-paper'));
             const hiddenElements = document.querySelectorAll('.page-toolbar, .img-mini-toolbar, #img-resizer-handle');
-            
-            hiddenElements.forEach(el => el.style.display = 'none');
 
-            const originalContainerBg = container.style.backgroundColor;
-            container.style.backgroundColor = '#fff';
-            container.style.gap = '0';
-            container.style.padding = '0';
-
-            papers.forEach((paper, index) => {
-                paper.dataset.oldShadow = paper.style.boxShadow;
-                paper.dataset.oldMargin = paper.style.margin;
-                paper.dataset.oldBg = paper.style.backgroundImage;
-                
-                paper.style.boxShadow = 'none';
-                paper.style.margin = '0';
-                paper.style.backgroundImage = 'none'; 
-                
-                // 🌟 핵심: 2번째 페이지부터는 무조건 다음 장으로 넘기도록 강제 절취선(클래스) 삽입!
-                if (index > 0) {
-                    paper.classList.add('html2pdf__page-break');
-                }
-            });
-
-            const opt = {
-                margin:       0,
-                filename:     '국어교재_최종본.pdf',
-                image:        { type: 'jpeg', quality: 0.98 },
-                html2canvas:  { scale: 2, useCORS: true, scrollY: 0 },
-                jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' },
-                // 위에서 넣은 절취선을 라이브러리가 인식하도록 설정
-                pagebreak:    { mode: 'legacy' } 
-            };
-
-            html2pdf().set(opt).from(container).save().then(() => {
-                container.style.backgroundColor = originalContainerBg;
-                container.style.gap = '40px'; // 원래 에디터 간격 복구
-                container.style.padding = '40px 0 60px 0'; 
-                
-                papers.forEach(paper => {
-                    paper.style.boxShadow = paper.dataset.oldShadow;
-                    paper.style.margin = paper.dataset.oldMargin;
-                    paper.style.backgroundImage = paper.dataset.oldBg;
-                    paper.classList.remove('html2pdf__page-break'); // 절취선 다시 제거
-                });
-                
-                hiddenElements.forEach(el => el.style.display = ''); 
-                
+            if (!papers.length) {
+                alert('PDF로 내보낼 페이지가 없습니다.');
                 btn.innerHTML = originalText;
                 btn.disabled = false;
-            });
+                return;
+            }
+
+            const originalContainerBg = container.style.backgroundColor;
+            const originalContainerGap = container.style.gap;
+            const originalContainerPadding = container.style.padding;
+            const wasDarkMode = document.body.classList.contains('dark-mode');
+
+            try {
+                hiddenElements.forEach(el => el.style.display = 'none');
+
+                if (wasDarkMode) {
+                    document.body.classList.remove('dark-mode');
+                }
+
+                container.style.backgroundColor = '#fff';
+                container.style.gap = '0';
+                container.style.padding = '0';
+
+                papers.forEach((paper) => {
+                    paper.dataset.oldShadow = paper.style.boxShadow;
+                    paper.dataset.oldMargin = paper.style.margin;
+                    paper.dataset.oldBg = paper.style.backgroundImage;
+
+                    paper.style.boxShadow = 'none';
+                    paper.style.margin = '0';
+                    paper.style.backgroundImage = 'none';
+                });
+
+                const { jsPDF } = window.jspdf;
+                const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+
+                for (let i = 0; i < papers.length; i++) {
+                    const paper = papers[i];
+                    const canvas = await html2canvas(paper, {
+                        scale: 2,
+                        useCORS: true,
+                        backgroundColor: '#ffffff',
+                        scrollX: 0,
+                        scrollY: 0
+                    });
+
+                    const imgData = canvas.toDataURL('image/jpeg', 0.98);
+                    const pdfW = 210;
+                    const pdfH = 297;
+
+                    if (i > 0) {
+                        pdf.addPage();
+                    }
+
+                    pdf.addImage(imgData, 'JPEG', 0, 0, pdfW, pdfH, undefined, 'FAST');
+                }
+
+                pdf.save('국어교재_최종본.pdf');
+            } catch (err) {
+                console.error('PDF export failed:', err);
+                alert('PDF 생성 중 오류가 발생했습니다. 콘솔 로그를 확인해 주세요.');
+            } finally {
+                container.style.backgroundColor = originalContainerBg;
+                container.style.gap = originalContainerGap;
+                container.style.padding = originalContainerPadding;
+
+                papers.forEach(paper => {
+                    paper.style.boxShadow = paper.dataset.oldShadow || '';
+                    paper.style.margin = paper.dataset.oldMargin || '';
+                    paper.style.backgroundImage = paper.dataset.oldBg || '';
+                });
+
+                if (wasDarkMode) {
+                    document.body.classList.add('dark-mode');
+                }
+
+                hiddenElements.forEach(el => el.style.display = '');
+
+                btn.innerHTML = originalText;
+                btn.disabled = false;
+            }
         });
         /* =========================================
            6. 이배속 독서 템플릿 5페이지 생성
