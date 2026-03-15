@@ -449,6 +449,8 @@ body.dark-mode .footer-editor { background-color: transparent !important; color:
         body.preview-mode .img-mini-toolbar,
         body.preview-mode #img-resizer-handle { display: none !important; }
 </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css" rel="stylesheet">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
@@ -972,12 +974,32 @@ body.dark-mode .footer-editor { background-color: transparent !important; color:
                     paper.style.backgroundImage = 'none';
                 });
 
-                const { jsPDF } = window.jspdf;
-                const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+                const JsPdfCtor = window.jspdf && window.jspdf.jsPDF;
+                const capturePage = window.html2canvas;
+
+                // 환경에 따라 전역이 비어 있으면 html2pdf 경로로 안전 폴백
+                if (!JsPdfCtor || !capturePage) {
+                    if (!window.html2pdf) {
+                        throw new Error('PDF 라이브러리를 찾을 수 없습니다.');
+                    }
+
+                    await html2pdf().set({
+                        margin: 0,
+                        filename: '국어교재_최종본.pdf',
+                        image: { type: 'jpeg', quality: 0.98 },
+                        html2canvas: { scale: 2, useCORS: true, scrollY: 0 },
+                        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+                        pagebreak: { mode: ['css', 'legacy'], before: '.a4-paper + .a4-paper' }
+                    }).from(container).save();
+
+                    return;
+                }
+
+                const pdf = new JsPdfCtor({ unit: 'mm', format: 'a4', orientation: 'portrait' });
 
                 for (let i = 0; i < papers.length; i++) {
                     const paper = papers[i];
-                    const canvas = await html2canvas(paper, {
+                    const canvas = await capturePage(paper, {
                         scale: 2,
                         useCORS: true,
                         backgroundColor: '#ffffff',
@@ -999,7 +1021,7 @@ body.dark-mode .footer-editor { background-color: transparent !important; color:
                 pdf.save('국어교재_최종본.pdf');
             } catch (err) {
                 console.error('PDF export failed:', err);
-                alert('PDF 생성 중 오류가 발생했습니다. 콘솔 로그를 확인해 주세요.');
+                alert('PDF 생성 중 오류가 발생했습니다. 새로고침 후 다시 시도해 주세요. (콘솔 로그 참고)');
             } finally {
                 container.style.backgroundColor = originalContainerBg;
                 container.style.gap = originalContainerGap;
